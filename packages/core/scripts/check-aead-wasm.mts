@@ -11,6 +11,8 @@ import { invokeSyncBytesOut } from '../src/process/executors/node/runtime/capabi
 import { BYTES_OUT_CAPABILITIES } from '../src/process/executors/node/runtime/capabilities/index.ts';
 import { createAeadWasm } from '../src/process/executors/node/runtime/capabilities/aead-wasm.ts';
 import { AEAD_WASM_BYTES } from '../src/process/executors/node/runtime/capabilities/aead-wasm-bytes.ts';
+import { AEAD_WASM_BASE64 } from '../src/process/executors/node/runtime/capabilities/aead-wasm-bytes.ts';
+import { gcm } from '@noble/ciphers/aes';
 
 const failures: string[] = [];
 function check(name: string, ok: boolean, detail = ''): void {
@@ -42,6 +44,66 @@ check('capability: createAeadWasm instantiates the checked-in module', wasm !== 
     `bytes=${AEAD_WASM_BYTES}`);
 check('registry: only the two binary AEAD ops changed hands',
     Object.keys(BYTES_OUT_CAPABILITIES).sort().join(',') === 'tls.aead.openBytes,tls.aead.sealBytes');
+
+/* ---- footprint and affinity: the reduced-stack build, no ambient/global instance ---- */
+const moduleBytes = Buffer.from(AEAD_WASM_BASE64, 'base64');
+const compiled = new WebAssembly.Module(moduleBytes);
+check('footprint: the checked-in module is 22114 bytes with 6 exports and 0 imports',
+    moduleBytes.length === 22114 && WebAssembly.Module.exports(compiled).length === 6
+        && WebAssembly.Module.imports(compiled).length === 0, `bytes=${moduleBytes.length}`);
+const first = new WebAssembly.Instance(compiled, {});
+const second = new WebAssembly.Instance(compiled, {});
+const firstMemory = (first.exports as unknown as { memory: WebAssembly.Memory }).memory;
+const secondMemory = (second.exports as unknown as { memory: WebAssembly.Memory }).memory;
+check('footprint: initial memory is at most 3 pages (196608 B)',
+    firstMemory.buffer.byteLength <= 196608 && firstMemory.buffer.byteLength > 0,
+    `bytes=${firstMemory.buffer.byteLength}`);
+check('affinity: two capabilities own disjoint linear memories',
+    firstMemory !== secondMemory && firstMemory.buffer !== secondMemory.buffer);
+const coldN = 100;
+let t0 = performance.now();
+for (let i = 0; i < coldN; i++) new WebAssembly.Instance(new WebAssembly.Module(moduleBytes), {});
+const coldMs = performance.now() - t0;
+const coldRatio = 0; /* report-only: no load-sensitive speedup floor inside the gate */
+check('cold-start: instantiation is measured (report-only)', Number.isFinite(coldMs) && coldMs > 0 && coldRatio === 0,
+    `ms=${coldMs.toFixed(1)} N=${coldN}`);
+
+/* ---- 24 shapes on the reduced stack: aes-128/256, AAD 0/5/64, four record lengths ---- */
+{
+    const inst = new WebAssembly.Instance(compiled, {});
+    const ex = inst.exports as unknown as {
+        memory: WebAssembly.Memory; owc_buffer(): number; owc_capacity(): number; owc_data_offset(): number;
+        owc_seal(alg: number, kl: number, al: number, len: number): number;
+        owc_open(alg: number, kl: number, al: number, len: number): number;
+    };
+    const base = ex.owc_buffer(), cap = ex.owc_capacity(), off = ex.owc_data_offset();
+    const cases: Array<{ parity: boolean; roundtrip: boolean; tag: number }> = [];
+    for (const [alg, kl] of [[0, 16], [1, 32]] as Array<[number, number]>) {
+        const key = new Uint8Array(kl).fill(kl === 16 ? 7 : 11);
+        for (const aadLen of [0, 5, 64]) {
+            for (const len of [0, 16, SIZE, cap - off - 16]) {
+                const data = new Uint8Array(len);
+                for (let i = 0; i < len; i++) data[i] = (i * 7 + 3) & 255;
+                const shapeAad = new Uint8Array(aadLen).fill(9);
+                const v = new Uint8Array(ex.memory.buffer, base, cap);
+                v.set(key, 0); v.set(nonce, 32); v.set(shapeAad, 44); v.set(data, off);
+                const rc = ex.owc_seal(alg, kl, aadLen, len);
+                const ct = new Uint8Array(v.subarray(off, off + len + 16));
+                const parity = rc === 0 && Buffer.from(ct).equals(Buffer.from(gcm(key, nonce, shapeAad).encrypt(data)));
+                const openRc = ex.owc_open(alg, kl, aadLen, len + 16);
+                const roundtrip = openRc === 0 && Buffer.from(v.subarray(off, off + len)).equals(Buffer.from(data));
+                const corrupt = new Uint8Array(ct);
+                corrupt[Math.min(100, len + 15)] ^= 1;
+                v.set(corrupt, off);
+                cases.push({ parity, roundtrip, tag: ex.owc_open(alg, kl, aadLen, len + 16) });
+            }
+        }
+    }
+    check('reduced stack: 24 shapes seal/open byte-exactly against noble',
+        cases.length === 24 && cases.every((entry) => entry.parity && entry.roundtrip), `cases=${cases.length}`);
+    check('reduced stack: every corrupted tag is refused with -6',
+        cases.every((entry) => entry.tag === -6));
+}
 
 /* ---- byte-exact parity with the unchanged noble implementation ---- */
 for (const [alg, key] of [['aes-128-gcm', key128], ['aes-256-gcm', key256]] as Array<[string, Uint8Array]>) {

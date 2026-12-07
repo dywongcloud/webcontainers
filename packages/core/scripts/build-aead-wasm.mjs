@@ -19,6 +19,60 @@ const root = resolve(here, '..');
 const crate = resolve(root, 'rust/owc-aead-wasm');
 const wasm = resolve(crate, 'owc-aead.wasm');
 const target = resolve(root, 'src/process/executors/node/runtime/capabilities/aead-wasm-bytes.ts');
+/** Parse the i32 initializers of the WASM global section (id 6), where __stack_pointer lives. */
+function globalInits(bytes) {
+    let p = 8;
+    const values = [];
+    while (p < bytes.length) {
+        const id = bytes[p++];
+        let size = 0, shift = 0, b;
+        do { b = bytes[p++]; size |= (b & 0x7f) << shift; shift += 7; } while (b & 0x80);
+        const end = p + size;
+        if (id === 6) {
+            const count = bytes[p++];
+            for (let i = 0; i < count; i++) {
+                p++; /* valtype */
+                p++; /* mutability */
+                if (bytes[p++] !== 0x41) { p = end; break; } /* i32.const */
+                let value = 0, s = 0, more, sign = bytes[p];
+                do { more = bytes[p++]; value |= (more & 0x7f) << s; s += 7; } while (more & 0x80);
+                if (s < 32 && (sign & 0x40)) value |= (~0 << s);
+                values.push(value | 0);
+                p++; /* end */
+            }
+        }
+        p = end;
+    }
+    return values;
+}
+
+/** Parse the WASM memory section (id 5) so a stack-size regression cannot inflate every process. */
+function initialPages(bytes) {
+    let p = 8;
+    while (p < bytes.length) {
+        const id = bytes[p++];
+        let size = 0, shift = 0, b;
+        do { b = bytes[p++]; size |= (b & 0x7f) << shift; shift += 7; } while (b & 0x80);
+        const end = p + size;
+        if (end > bytes.length) return -1;
+        if (id === 5) {
+            let count = 0; shift = 0;
+            do { b = bytes[p++]; count |= (b & 0x7f) << shift; shift += 7; } while (b & 0x80);
+            if (count !== 1 || p >= end) return -1; /* WASM MVP allows exactly one memory */
+            const flags = bytes[p++];
+            if ((flags & ~1) !== 0) return -1;
+            let min = 0; shift = 0;
+            do { b = bytes[p++]; min |= (b & 0x7f) << shift; shift += 7; } while (b & 0x80);
+            let max = -1;
+            if (flags & 1) { max = 0; shift = 0; do { b = bytes[p++]; max |= (b & 0x7f) << shift; shift += 7; } while (b & 0x80); }
+            if (p !== end || min < 1 || (max !== -1 && max < min)) return -1;
+            return min;
+        }
+        p = end;
+    }
+    return -1;
+}
+
 const check = process.argv.includes('--check');
 const rebuild = process.argv.includes('--rebuild');
 
@@ -26,7 +80,7 @@ if (rebuild) {
     const rustc = execFileSync('rustc', ['--version'], { encoding: 'utf8' }).trim();
     const out = resolve(crate, 'target');
     execFileSync('cargo', ['build', '--offline', '--release', '--target', 'wasm32-unknown-unknown', '--manifest-path', resolve(crate, 'Cargo.toml')], {
-        encoding: 'utf8', env: { ...process.env, RUSTFLAGS: '-D warnings -C target-feature=+simd128,+bulk-memory', CARGO_TARGET_DIR: out }, stdio: 'inherit'
+        encoding: 'utf8', env: { ...process.env, RUSTFLAGS: '-D warnings -C target-feature=+simd128,+bulk-memory -C link-arg=-zstack-size=65536 -C link-arg=--stack-first', CARGO_TARGET_DIR: out }, stdio: 'inherit'
     });
     writeFileSync(wasm, readFileSync(resolve(out, 'wasm32-unknown-unknown/release/owc_aead_wasm.wasm')));
     console.log('rebuilt with', rustc);
@@ -58,6 +112,29 @@ if (check) {
         console.error('unexpected WASM export/import set: ' + exports);
         process.exit(1);
     }
+    const pages = initialPages(bytes);
+    if (pages < 1 || pages > 3) {
+        console.error('WASM initial memory exceeds the 3-page footprint bound: ' + pages + ' pages');
+        process.exit(1);
+    }
+    /* A module whose data segment no longer fits would make aead-wasm.ts silently use noble. */
+    let instance;
+    try { instance = new WebAssembly.Instance(mod, {}); }
+    catch (error) {
+        console.error('WASM instantiation failed: ' + String(error));
+        process.exit(1);
+    }
+    const ex = instance.exports;
+    const buffer = ex.owc_buffer(), cap = ex.owc_capacity(), off = ex.owc_data_offset();
+    if (cap !== 65536 || off !== 108 || !(buffer > 0) || buffer + cap > ex.memory.buffer.byteLength) {
+        console.error('WASM ABI layout is out of bounds');
+        process.exit(1);
+    }
+    const stack = globalInits(bytes);
+    if (stack.length !== 1 || stack[0] < 8192 || stack[0] > 65536) {
+        console.error('WASM __stack_pointer init is outside the reduced-stack bound: ' + JSON.stringify(stack));
+        process.exit(1);
+    }
     /* ABI v1: the Rust source, the TypeScript host and the checked-in manifest must agree. */
     const rust = readFileSync(resolve(crate, 'src/lib.rs'), 'utf8');
     const host = readFileSync(resolve(root, 'src/process/executors/node/runtime/capabilities/aead-wasm.ts'), 'utf8');
@@ -79,6 +156,13 @@ if (check) {
         }
     }
     if (!abi.includes('`ABI_VERSION` | `1`')) { console.error('ABI.md has no version 1'); process.exit(1); }
+    if (!abi.includes('| `STACK_BYTES` | `65536`') || !abi.includes('| `INITIAL_PAGES` | `3`')) {
+        console.error('ABI.md footprint contract is stale'); process.exit(1);
+    }
+    const generator = readFileSync(fileURLToPath(import.meta.url), 'utf8');
+    if (!generator.includes('-zstack-size=65536') || !generator.includes('--stack-first')) {
+        console.error('the --rebuild flags lost the stack-size bound'); process.exit(1);
+    }
     const notices = ['NOTICE.md', 'ABI.md'];
     for (const name of ['aes-gcm-0.10.3', 'aes-0.8.4', 'ghash-0.5.1', 'ctr-0.9.2']) {
         notices.push(`licenses/${name}.LICENSE-MIT`, `licenses/${name}.LICENSE-APACHE`);
@@ -86,7 +170,7 @@ if (check) {
     for (const name of notices) {
         if (!existsSync(resolve(crate, name))) { console.error('missing notice: ' + name); process.exit(1); }
     }
-    console.log('aead wasm embedding is current (' + bytes.length + ' bytes, 6 exports, 0 imports, ABI v1, ' + notices.length + ' notices)');
+    console.log('aead wasm embedding is current (' + bytes.length + ' bytes, 6 exports, 0 imports, ' + pages + ' pages/' + (pages * 65536) + ' B, ABI v1, ' + notices.length + ' notices)');
 } else {
     writeFileSync(target, wanted);
     console.log('wrote ' + target + ' (' + bytes.length + ' WASM bytes)');

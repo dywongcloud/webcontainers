@@ -25,6 +25,8 @@ const SUITES = [
     { name: 'check-inbound', cwd: gateway, script: 'scripts/check-inbound.mts', floor: 32, env: {} },
     { name: 'check-gateway-fetch', cwd: gateway, script: 'scripts/check-gateway-fetch.mts', floor: 28, env: {} },
     { name: 'check-gateway-fixes', cwd: gateway, script: 'scripts/check-gateway-fixes.mts', floor: 34, env: {} },
+    /* A shared name lookup may never carry one session's AbortSignal to another session's callers. */
+    { name: 'check-gateway-lookup-disjoint', cwd: gateway, script: 'scripts/check-gateway-lookup-disjoint.mts', floor: 8, env: {} },
     /* The streaming FETCH/FETCH_HEAD wire path: gateway frame half, then the core uplink client half. */
     { name: 'check-gateway-fetch-stream', cwd: gateway, script: 'scripts/check-gateway-fetch-stream.mts', floor: 37, env: {} },
     { name: 'check-uplink-fetch', cwd: root, script: 'scripts/check-uplink-fetch.mts', floor: 21, env: {} },
@@ -37,7 +39,7 @@ const SUITES = [
     { name: 'check-virtual-nic', cwd: root, script: 'scripts/check-virtual-nic.mts', floor: 29, env: {} },
     { name: 'check-cluster-namespace', cwd: root, script: 'scripts/check-cluster-namespace.mts', floor: 15, env: {} },
     /* The Rust/WASM AES-GCM arm: byte-exact parity, error paths, fallbacks and a within-run A/B. */
-    { name: 'check-aead-wasm', cwd: root, script: 'scripts/check-aead-wasm.mts', floor: 18, env: {} },
+    { name: 'check-aead-wasm', cwd: root, script: 'scripts/check-aead-wasm.mts', floor: 24, env: {} },
     { name: 'check-container-bridge', cwd: root, script: 'scripts/check-container-bridge.mts', floor: 7, env: {} },
     { name: 'check-gateway-fetch-bounds', cwd: gateway, script: 'scripts/check-gateway-fetch-bounds.mts', floor: 6, env: {} },
     /* OWC_LIVE=1 adds the public-host canary (needs the internet); the default gate is offline. */

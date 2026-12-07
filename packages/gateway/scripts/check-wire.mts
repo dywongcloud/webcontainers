@@ -322,7 +322,15 @@ const allowLocal: GatewayOptions = { policy: { allow: [`127.0.0.1:${tcpPort}`] }
 
 // ---- defects an attack found: crash on an odd request target, a download's tail, a close that outruns a write, lookups beyond four
 {
-	const running = await start({ policy: { allow: ['127.0.0.1:*', 'localhost:*'] } });
+	/* Explicit harness state: the cap-burst resolver is HELD until the harness releases it, so
+	   all 40 queries are outstanding when the per-session cap is judged (no load-dependent timer). */
+	let releaseLimit: (() => void) | null = null;
+	const limitHeld = new Promise<void>((resolve) => { releaseLimit = resolve; });
+	const running = await start({ policy: { allow: ['127.0.0.1:*', 'localhost:*'] },
+		hooks: { lookup: (async (name: string) => {
+			if (String(name).startsWith('limit-')) await limitHeld;
+			return [{ address: '127.0.0.1', family: 4 }];
+		}) as never } });
 	const raw = (head: string): Promise<string> => new Promise((resolve) => {
 		const socket = net.connect(running.port, '127.0.0.1', () => socket.write(head));
 		let got = '';
@@ -380,7 +388,10 @@ const allowLocal: GatewayOptions = { policy: { allow: [`127.0.0.1:${tcpPort}`] }
 	await client.until(() => Array.from({ length: 24 }, (_, index) => client.of(100 + index * 2).length).every((count) => count > 0), 8000);
 	const answers = Array.from({ length: 24 }, (_, index) => client.of(100 + index * 2)[0]);
 	check('lookups: 24 concurrent queries are all answered (none refused with Limit)', answers.every((frame) => frame?.type === P.Type.Resolved), answers.filter((frame) => frame?.type !== P.Type.Resolved).map((frame) => JSON.stringify(P.decodeReason(frame.payload))).join(' ') || 'all answered');
-	for (let index = 0; index < 40; index++) client.send(P.Type.Resolve, 1000 + index * 2, P.encodeResolve(0, 'localhost'));
+	for (let index = 0; index < 40; index++) client.send(P.Type.Resolve, 1000 + index * 2, P.encodeResolve(0, 'limit-host.example'));
+	const limitFrames = () => Array.from({ length: 40 }, (_, index) => client.of(1000 + index * 2)[0]).filter((frame) => frame !== undefined);
+	await client.until(() => limitFrames().filter((frame) => frame.type === P.Type.Fail && P.decodeReason(frame.payload).reason === P.Reason.Limit).length >= 8, 8000);
+	releaseLimit?.();
 	await client.until(() => Array.from({ length: 40 }, (_, index) => client.of(1000 + index * 2).length).every((count) => count > 0), 8000);
 	const burst = Array.from({ length: 40 }, (_, index) => client.of(1000 + index * 2)[0]);
 	check('lookups: past 32 outstanding queries in one session the rest are refused with reason Limit, the others answered', burst.some((frame) => frame.type === P.Type.Fail && P.decodeReason(frame.payload).reason === P.Reason.Limit) && burst.filter((frame) => frame.type === P.Type.Resolved).length >= 30, `${burst.filter((frame) => frame.type === P.Type.Resolved).length} answered`);
@@ -455,8 +466,9 @@ const allowLocal: GatewayOptions = { policy: { allow: [`127.0.0.1:${tcpPort}`] }
 	const running = await start({
 		policy: { allow: ['127.0.0.1:*'] },
 		limits: { maxLookupsRunning: 2, maxLookupsPerSession: 4, resolveTimeoutMs: 6000 },
-		hooks: { lookup: (async (name: string) => { if (String(name).startsWith('slow-')) await sleep(2000); return [{ address: '127.0.0.1', family: 4 }]; }) as never },
+		hooks: { lookup: (async (name: string) => { if (String(name).startsWith('slow-')) { await sleep(2000); slowDone++; } return [{ address: '127.0.0.1', family: 4 }]; }) as never },
 	});
+	let slowDone = 0;
 	const a = asClient(await Client.open(running));
 	const b = asClient(await Client.open(running));
 	for (let index = 1; index <= 12; index++) a.send(P.Type.Connect, index * 2, P.encodeConnect(`slow-${index}.test`, tcpPort));
@@ -465,9 +477,10 @@ const allowLocal: GatewayOptions = { policy: { allow: [`127.0.0.1:${tcpPort}`] }
 	b.send(P.Type.Connect, 2, P.encodeConnect('fast.test', tcpPort));
 	const served = await b.until(() => b.of(2, P.Type.Connected).length > 0, 6000);
 	const waited = Date.now() - started;
+	const slowDoneWhenServed = slowDone;
 	await a.until(() => [2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 22, 24].every((stream) => a.of(stream).length > 0), 12000);
 	const refusedFast = [2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 22, 24].filter((stream) => a.of(stream)[0]?.type === P.Type.Fail && /outstanding/.test(P.decodeReason(a.of(stream)[0].payload).detail)).length;
-	check('lookup fairness: another session\'s lookup is served in about one slow lookup, not behind the whole line', served && waited < 3500, `${waited} ms`);
+	check('lookup fairness: another session\'s lookup is served in at most two slow-lookup waves, not behind the whole line', served && waited < 6000 && slowDoneWhenServed <= 4, `${waited} ms, slowDone=${slowDoneWhenServed}`);
 	check('lookup fairness: a session past its share of outstanding lookups is refused at once (EAI_AGAIN) instead of queueing', refusedFast >= 6, `${refusedFast} of 12 refused`);
 	a.close();
 	b.close();

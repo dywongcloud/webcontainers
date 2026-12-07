@@ -33,6 +33,19 @@ Status codes (fixed text in the host, never derived from payload data):
 | `-6` | tag authentication failure | `ERR_TLS_BAD_RECORD_MAC` |
 | other / trap | module protocol defect (fail closed) | `ERR_TLS_INVALID_ARG` |
 
+## Build footprint (W19)
+
+The maintainer-only offline build adds `-C link-arg=-zstack-size=65536` and
+`-C link-arg=--stack-first` to the SIMD128 flags; the generated artifact is 22114 bytes with
+`INITIAL_PAGES` = 3 (196608 B) instead of the wasm32 default 18 pages (1179648 B), and
+`owc_buffer()` sits at 65704. `--check` parses the memory section and refuses more than 3
+initial pages, so a stack-size regression cannot inflate every process. `check-aead-wasm.mts`
+witnesses 24 shapes (both key sizes, AAD 0/5/64, record 0/16/16384/max) on this stack.
+
+| `STACK_BYTES` | `65536` |
+| --- | --- |
+| `INITIAL_PAGES` | `3` (196608 B) |
+
 Exports: `memory`, `owc_buffer`, `owc_capacity`, `owc_data_offset`, `owc_seal`, `owc_open`; exactly
 zero imports, one non-shared linear memory, no allocator and no threads. The three fixed-status
 checks run before any copy into linear memory: key/nonce/AAD bounds in `params`, and the data bound

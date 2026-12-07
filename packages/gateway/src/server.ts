@@ -876,7 +876,8 @@ class GatewayImpl implements Gateway {
 	private upstreamTotal = 0;
 	private readonly lookupGate: Gate;
 	private readonly lookupCache = new Map<string, { at: number; value?: Candidate[]; error?: unknown }>();
-	private readonly lookupsInFlight = new Map<string, Promise<Candidate[]>>();
+	/** One shared resolver task per name; the refcount is the affine interest of its callers. */
+	private readonly lookupsInFlight = new Map<string, { promise: Promise<Candidate[]>; refs: number; cancel: () => void }>();
 	private pendingUpgrades = 0;
 	private readonly errorDetail: 'full' | 'generic';
 	private readonly hooks: NonNullable<GatewayOptions['hooks']>;
@@ -967,17 +968,29 @@ class GatewayImpl implements Gateway {
 	 * is remembered for 30 s (a failure for 5 s). The slot is held until the lookup really ends, so a lookup the caller gave up on still
 	 * counts against the limit instead of piling up behind libuv's four threads.
 	 */
-	private lookupNames(host: string, family: 0 | 4 | 6, deadline: number, owner: unknown, signal?: AbortSignal): Promise<Candidate[]> {
+	private lookupNames(host: string, family: 0 | 4 | 6, deadline: number, signal?: AbortSignal, onSharedSettle?: () => void): Promise<Candidate[]> {
 		const key = `${family}:${host.toLowerCase()}`;
 		const now = Date.now();
 		const hit = this.lookupCache.get(key);
-		if (hit !== undefined && now - hit.at < (hit.error !== undefined ? 5_000 : 30_000)) return hit.error !== undefined ? Promise.reject(hit.error) : Promise.resolve(hit.value as Candidate[]);
-		let pending = this.lookupsInFlight.get(key);
-		if (pending === undefined) {
-			pending = this.lookupGate.run(() => {
-			const asked = Promise.resolve().then(() => (this.hooks.lookup ?? dns.promises.lookup)(host, { all: true, verbatim: true, family }));
-			return withLookupDeadline(asked, signal, Math.max(1, deadline - Date.now()), `lookup ${host}`);
-		}, deadline, owner).then((found) => {
+		if (hit !== undefined && now - hit.at < (hit.error !== undefined ? 5_000 : 30_000)) {
+			onSharedSettle?.();
+			return hit.error !== undefined ? Promise.reject(hit.error) : Promise.resolve(hit.value as Candidate[]);
+		}
+		let shared = this.lookupsInFlight.get(key);
+		if (shared === undefined) {
+			/* The shared lookup has its OWN bounded budget, a neutral Gate owner and an affine
+			   refcount: no caller's signal, absolute deadline or session identity is baked into a
+			   promise another session may join. The Gate slot goes back only when the last caller
+			   gives up (or the resolver settles), never when just one caller cancels. */
+			const sharedMs = Math.max(1, this.limits.resolveTimeoutMs);
+			let cancel: () => void = () => {};
+			const abandoned = new Promise<never>((_resolve, reject) => {
+				cancel = () => reject(Object.assign(new Error('lookup abandoned by all callers'), { code: 'ECONNRESET' }));
+			});
+			const promise = this.lookupGate.run(() => {
+				const asked = Promise.resolve().then(() => (this.hooks.lookup ?? dns.promises.lookup)(host, { all: true, verbatim: true, family }));
+				return Promise.race([withLookupDeadline(asked, undefined, sharedMs, `lookup ${host}`), abandoned]);
+			}, Date.now() + sharedMs, { lookup: key }).then((found) => {
 				const value = found.map((entry) => ({ address: entry.address, family: (entry.family === 6 ? 6 : 4) as 4 | 6 }));
 				this.remember(key, { at: Date.now(), value });
 				return value;
@@ -986,9 +999,20 @@ class GatewayImpl implements Gateway {
 				if (code === 'ENOTFOUND' || code === 'ENODATA') this.remember(key, { at: Date.now(), error });
 				throw error;
 			}).finally(() => { this.lookupsInFlight.delete(key); });
-			this.lookupsInFlight.set(key, pending);
+			shared = { promise, refs: 0, cancel };
+			this.lookupsInFlight.set(key, shared);
 		}
-		return pending;
+		const current = shared;
+		current.refs++;
+		if (onSharedSettle !== undefined) current.promise.then(onSharedSettle, onSharedSettle);
+		/* Each caller races the ONE shared lookup with its OWN signal and deadline; state stays disjoint. */
+		const caller = withLookupDeadline(current.promise, signal, Math.max(1, deadline - Date.now()), `lookup ${host}`);
+		const release = (): void => {
+			current.refs--;
+			if (current.refs === 0) current.cancel();
+		};
+		caller.then(release, release);
+		return caller;
 	}
 
 	private remember(key: string, entry: { at: number; value?: Candidate[]; error?: unknown }): void {
@@ -1009,9 +1033,9 @@ class GatewayImpl implements Gateway {
 	private lookupCounted(host: string, family: 0 | 4 | 6, session: LookupOwner, signal?: AbortSignal): Promise<Candidate[]> {
 		const key = `${family}:${host.toLowerCase()}`;
 		if (!session.takeLookup(key)) return Promise.reject(Object.assign(new Error('too many name lookups outstanding in this session'), { code: 'EAI_AGAIN' }));
-		const lookup = this.lookupNames(host, family, Date.now() + session.limits.resolveTimeoutMs, session, signal);
 		const settled = () => session.doneLookup(key);
-		lookup.then(settled, settled);
+		/* The quota is released when the SHARED lookup really settles, not when this caller gives up. */
+		const lookup = this.lookupNames(host, family, Date.now() + session.limits.resolveTimeoutMs, signal, settled);
 		return withTimeout(lookup, session.limits.resolveTimeoutMs, `lookup ${host}`);
 	}
 

@@ -111,6 +111,12 @@ record of its per-lane tallies.
 
 `wf_102272a8-a76`'s critic found that the discovery loop deduplicated findings by `item.key` alone, so 15 of 36 distinct claims were dropped when two lenses reused a label such as `rust-path:F1`. The parent now dedups on `key + short(claim, 180)` and suffixes a repeated label (`#2`, ...) so no claim is lost; `seen` still feeds the "seen keys" prompt, and `seenClaims` holds the exact identities. The critic's other named modalities are held and listed in `docs/VALIDATION_WITNESSES.md` W18.
 
+## W19 workflow records
+
+- `wf_584d3f30-5b7`: recursive optimization swarm on frozen `ab433f8` with 75 agents (7 orient lanes, 49 nested-cell agents, 3 design approaches + 3 judges, 12 discovery agents, 1 completeness critic). Its design judges ranked the "smallest honest release" (one rustc link flag plus a total generator `--check`) at 8.6/8.8/9.0; its critic returned NOT READY as a fully witnessed end-to-end increment, naming the absent browser/served-bundle modality, the lack of a recursive cell over the frozen increment tree, eight 2-of-3-survived claims, and three causal/scope overclaims (all scoped in `docs/VALIDATION_WITNESSES.md` W19).
+- `wf_6b4f4236-0ac`: three refuters + judge over the moving W19 tree; `survives=false` with seven mustFix items. All were closed forward: generator instantiation/ABI/global-inits assertions, total memory-section parser, affine shared-lookup budget/owner/refcount with `doneLookup` on the shared settle, explicit harness-held cap burst and state-based fairness, corrected Next.js ceiling, and an 8-check stale-deadline/late-join arm.
+- `wf_399d25ee-5ed`: confirming three-refuter + judge panel on the single committed revision `9a7584c`. All three lenses returned `refuted=false` and the judge returned `survives=true` with an empty `mustFix`; the final commit adds only W19 run-record docs on top of that frozen code.
+
 ## Claim ceiling
 
 These scripts are verification machinery, not a passing gate. The parent logs lane and discovery

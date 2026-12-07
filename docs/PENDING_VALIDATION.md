@@ -9,7 +9,7 @@ no-reload witness for a gateway-ONLY restart: its page origin is a harness-only 
 it does NOT cover restarting the published Vite plugin. W2's browser runs used a stale worker
 bundle through two wrong workspace links; W9 is the corrected-bundle re-run to cite.
 
-Witnesses: W1 `node scripts/check-uplink-gate.mjs` (24 suites from W17, default offline; W13 quotes the earlier 22-suite stdout verbatim; one `OWC_LIVE=1` run of the 22-suite gate was green on this host but its stdout is NOT quoted in this ledger);
+Witnesses: W1 `node scripts/check-uplink-gate.mjs` (25 suites from W19, default offline; W13 quotes the earlier 22-suite and W17 the 24-suite stdout verbatim; one `OWC_LIVE=1` run of the 22-suite gate was green on this host but its stdout is NOT quoted in this ledger);
 W2 real Chrome on :5173 (PG_OK, REDIS_OK, DENIED, TLS_OK, REST_OK, EXPOSE :3000, host-side 200, /info 421; pre-link-correction bundle);
 W3 `check-container-bridge.mts` (container.expose + gateway restart with a new token in a Node-hosted container);
 W4 `tsc --noEmit` for gateway, core, api, playground app and playground node;
@@ -26,7 +26,8 @@ W14 `check-redis-driver.mts` (13, real ioredis in a Node-hosted guest against an
 W15 `check-virtual-nic.mts` (29), `examples/virtual-nic/live-nic.mts` (6), `check-cluster-namespace.mts` (15) and the bounded Rust/WASM measurement (no Rust code added);
 W16 real-Chrome witnesses on the published-tree clone: a browser-tab navigation to the gateway-minted NIC hostname, a page-realm streaming FETCH/FETCH_HEAD round trip, the rebuilt worker bundle loaded by Chrome, and one offline 22-suite gate run;
 W17 Rust/WASM AES-GCM: `check-aead-wasm.mts` (18), `build-aead-wasm.mjs --check`, the 24-suite gate, two eight-run 4 MiB TLS A/B controls, a real-Chrome WASM parity micro-witness, W4/W5 and the recursive swarm `wf_102272a8-a76`;
-W18 swarm-critic follow-ups: `wf_102272a8-a76` completed (67 agents), discovery dedup fix, ABI v1 manifest + 10 license notices with `--check` cross-checks, and an aes-256-gcm capability re-pricing; the critic's held browser/backend-marker modalities are named in W18.
+W18 swarm-critic follow-ups: `wf_102272a8-a76` completed (67 agents), discovery dedup fix, ABI v1 manifest + 10 license notices with `--check` cross-checks, and an aes-256-gcm capability re-pricing; the critic's held browser/backend-marker modalities are named in W18;
+W19 reduced-stack WASM (3 pages/196608 B), 24-check footprint suite, lookup-signal disjointness fix with a published-tree control, deterministic check-wire cap burst, two 4 MiB A/B controls, and the recursive optimization swarm `wf_584d3f30-5b7`.
 
 ## Changed files
 
@@ -181,6 +182,23 @@ W18 swarm-critic follow-ups: `wf_102272a8-a76` completed (67 agents), discovery 
 - `packages/core/rust/owc-aead-wasm/licenses/ghash-0.5.1.LICENSE-APACHE` | owc-rust-wasm-aead | W18 exact crate notice
 - `packages/core/rust/owc-aead-wasm/licenses/ctr-0.9.2.LICENSE-MIT` | owc-rust-wasm-aead | W18 exact crate notice
 - `packages/core/rust/owc-aead-wasm/licenses/ctr-0.9.2.LICENSE-APACHE` | owc-rust-wasm-aead | W18 exact crate notice
+
+## W19 footprint / concurrency files (owc-rust-wasm-aead)
+
+- `AGENTS.md` | owc-rust-wasm-aead | W19 (25-suite pointer, W9-W19; under 30000 bytes)
+- `docs/PENDING_VALIDATION.md` | owc-rust-wasm-aead | W1/W19 witness lines + ledger
+- `docs/VALIDATION_WITNESSES.md` | owc-rust-wasm-aead | W19 complete gate stdout + ceilings
+- `docs/workflows.md` | owc-rust-wasm-aead | W19 recursive-swarm / panel run records
+- `docs/external-databases.md` | owc-rust-wasm-aead | W19 gate/footprint wording
+- `packages/core/scripts/check-uplink-gate.mjs` | owc-rust-wasm-aead | W19 (25 suites, floors 24 and 8)
+- `packages/core/scripts/build-aead-wasm.mjs` | owc-rust-wasm-aead | W19 memory-section/ABI/flag checks
+- `packages/core/scripts/check-aead-wasm.mts` | owc-rust-wasm-aead | W19 (24 checks)
+- `packages/core/rust/owc-aead-wasm/owc-aead.wasm` | owc-rust-wasm-aead | W19 22114-byte 3-page artifact
+- `packages/core/rust/owc-aead-wasm/ABI.md` | owc-rust-wasm-aead | W19 build-footprint contract
+- `packages/core/src/process/executors/node/runtime/capabilities/aead-wasm-bytes.ts` | owc-rust-wasm-aead | W19 generated embedding
+- `packages/gateway/src/server.ts` | owc-rust-wasm-aead | W19 disjoint shared lookup, 25-suite gate
+- `packages/gateway/scripts/check-gateway-lookup-disjoint.mts` | owc-rust-wasm-aead | W19 (8 checks)
+- `packages/gateway/scripts/check-wire.mts` | owc-rust-wasm-aead | W19 deterministic cap burst (floor 60 unchanged)
 
 ## Out of reach (held, not rows)
 

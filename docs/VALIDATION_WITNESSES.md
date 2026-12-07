@@ -704,8 +704,9 @@ Claim ceilings: no peak-throughput claim, no end-to-end speedup claim from a sin
 side-channel/constant-time audit of the RustCrypto soft backend (only byte parity, tag refusal
 and bounds are witnessed), no CI run id (no `.github/workflows` YAML). The W11/W12 TLS 1.3
 ratios, the QUIC guest bundle's base64 ops, TLS 1.2 absence, the 4 MiB real-Chrome failure held
-pre-existing on both trees, the >=95% corpus gate and the absence of a green Next.js dev/build
-are all unchanged. A `cargo --offline` rebuild needs the same rustc 1.98.1 and cached crates;
+pre-existing on both trees and the >=95% corpus gate are unchanged; W17 adds NO Next.js witness
+(the tree's own AGENTS.md and known-limitations.md witness green dev/build through async lowering,
+so no absolute 'no green dev/build' claim is made here). A `cargo --offline` rebuild needs the same rustc 1.98.1 and cached crates;
 `--check` needs only Node.
 
 ## W18: recursive-swarm critic follow-ups
@@ -750,7 +751,123 @@ no cold-start/zeroization witness, no per-phase browser CPU profile, and no repr
 claim (the WASM embeds a machine-specific debug path). The two 1/3-refuted design claims keep the
 cell's rule (two refutations kill, three lenses voted); no fourth lens is claimed. The generator's
 `--check` proves embedding-to-binary, manifest and notices, NOT that the `.wasm` was built from the
-Rust source. No green Next.js dev/build, no >=95% corpus gate, no TLS 1.2, no UDP change.
+Rust source. No NEW Next.js witness (the tree already witnesses green dev/build through async
+lowering), no >=95% corpus gate, no TLS 1.2, no UDP change.
+
+## W19: footprint, cold start and lookup disjointness
+
+The optimization swarm `wf_584d3f30-5b7` was launched on the frozen `ab433f8` tree with seven
+read-only lanes (WASM footprint, AEAD boundary, gateway IO, worker bundle, concurrency, an
+adversarial refuter and the docs ledger); its nested cells and design judges are read separately.
+Its `opt-wasm-footprint` lane derived that 16 of the 18 initial pages (1179648 B in total) were
+rustc's wasm-lld default `-z stack-size=1048576 --stack-first` stack; the remaining two carry
+the crate's 64 KiB `static mut BUF` and a 168-byte data segment (the claim that the default stack
+alone accounted for all 18 was refuted by the lane's cell). It also found that `--check` never
+instantiated the module, so a corrupted memory minimum would silently degrade to noble. Both the
+footprint and the drift guard are fixed here. `CARGO_ENCODED_RUSTFLAGS` is a second possible flag
+site, so no "sole flag site" claim is made.
+
+The maintainer-only offline build now adds `-C link-arg=-zstack-size=65536` and
+`-C link-arg=--stack-first` to the SIMD128 flags. The checked-in artifact is 22114 bytes (was
+22116) with exactly 6 exports, 0 imports, 3 initial pages (196608 B, was 18/1179648 B), and
+`owc_buffer()` at 65704 (was 1048744): a 6x per-process footprint cut. `build-aead-wasm.mjs
+--check` now parses the WASM memory and global sections, instantiates the module, refuses more
+than 3 pages, asserts `owc_capacity() === 65536`, `owc_data_offset() === 108`,
+`0 < owc_buffer() + 65536 <= memory.buffer.byteLength` and one `__stack_pointer` initializer
+within [8192, 65536], plus the ABI v1 footprint rows and the rebuild flags. `initialPages` is a
+total MVP memory-section parser (LEB128 count, exactly one memory, maximum validation, section
+end); its whole stdout line is
+`aead wasm embedding is current (22114 bytes, 6 exports, 0 imports, 3 pages/196608 B, ABI v1, 10 notices)`.
+`ABI.md` gained a W19 build-footprint section and `check-aead-wasm.mts` grew from 18 to 24 checks:
+module/import set, the 196608-byte bound, disjoint linear memories for two capabilities, a
+report-only cold-start measurement, and 24 shapes (aes-128/256 × AAD 0/5/64 × record
+0/16/16384/max) with byte-exact noble parity, round trips and `-6` tag refusals.
+
+Within-run cold-start measurements in ONE Node process (N=200 instantiations): the published
+18-page module took 57692.7 ns/op and the reduced-stack module 21493.5 ns/op in one alternating
+pass, and in a second pass with reversed order 52090/36304.4 versus 25602.1/28114 ns/op. These
+are load-dependent within-run numbers, NOT peak throughput. End-to-end there is NO speedup claim:
+two eight-run alternating 4 MiB TLS A/B controls against `ab433f8` (same SHA-256 and byte count)
+gave `W19_AB_MEDIAN published=403 ms optimized=414 ms RATIO=0.973` with
+`W19_AB_RUNS {"published":[607,412,394,321],"binary-aead":[511,428,317,400]}` and
+`W19_AB_MEDIAN published=415 ms optimized=396 ms RATIO=1.048` with
+`W19_AB_RUNS {"published":[440,342,697,390],"binary-aead":[311,320,472,491]}`. The affine
+boundary still copies the body once IN and once OUT; the swarm's `opt-aead-boundary` lane measured
+those copies at 1.3-1.8% of the WASM call and ~98% crypto ONLY for the warmed 16 KiB
+aes-128-gcm `kind:'ok'` arm (at 0/1024-byte sizes the copy share is 12.9-19.0%, and cold-start,
+chacha20-poly1305 and fallback arms never enter RustCrypto). Metadata decode was 3-5% on the
+same warm arm. No copy-removal change is justified without a different channel design.
+
+Concurrency: `opt-concurrency` found a real disjoint-state violation. `lookupNames` baked the
+FIRST caller's `AbortSignal`, deadline and Gate owner into the shared `lookupsInFlight` promise, so
+one session's cancel or timeout could reject another session's connect/fetch. The Gate task now
+owns NO caller signal, and each caller races the ONE shared promise with its OWN signal and
+deadline; the Gate slot is still held until the underlying lookup settles. New
+`check-gateway-lookup-disjoint.mts` (8 checks) joins one slow local resolver from an aborted
+fetch, a surviving fetch and a TCP CONNECT with the same lookup family, asserts one resolver
+call, 200 for the survivor and CONNECTED for the TCP stream, and adds a late-join arm: with
+`resolveTimeoutMs: 400` and a 300 ms resolver, a joiner at 200 ms gets 200 from the SAME shared
+lookup. The shared lookup has its OWN bounded budget (`resolveTimeoutMs`, from its own creation),
+a neutral Gate owner and an affine refcount of interested callers: no caller's signal, absolute
+deadline or session identity is baked into the promise, `doneLookup` is released on the SHARED
+lookup's settle rather than on a caller abort, and the Gate slot goes back only when the LAST
+caller gives up or the resolver settles. That last property is why `check-gateway-fetch-bounds.mts`
+F2-1 stays green (3/3 alone); a first cut with a `2x` shared budget held slots too long and made
+it flaky. The published `ab433f8` tree is the control: the survivor answered
+`502 {"error":"the fetch could not be completed"}` and the TCP stream did not reach CONNECTED.
+
+Reliability of the gate itself: `check-wire.mts`'s 40-query cap burst used the instant `localhost`
+resolver, so under load 27.65 the per-session cap had already drained before the last frames; two
+gate runs failed `check-wire` at 59/60 while the same suite passed alone at 60/60. A slow
+`limit-` resolver is now HELD by an explicit harness promise until eight `Limit` frames
+are observed (no load-dependent timer), and the fairness check is state-based (at most two
+slow-lookup waves, `slowDone <= 4`, with a generous 6000 ms bound); three consecutive 60-check
+runs after that change passed, and the 25-suite gate is green at 0 failed, 0 held. A harness-only negative
+drift witness patched the memory minimum from 3 to 18 pages, regenerated the embedding and got
+`WASM initial memory exceeds the 3-page footprint bound: 18 pages` with exit 1, so a silent noble
+downgrade from a corrupted memory section cannot pass the generated check.
+
+Complete stdout of `node scripts/check-uplink-gate.mjs` on the implementation tree:
+
+```
+PASS uplink-protocol exit=0
+PASS ca-roots exit=0
+PASS aead-wasm exit=0
+PASS check-gateway exit=0 pass=202 (floor 202) fail=0 held=0
+PASS check-wire exit=0 pass=60 (floor 60) fail=0 held=0
+PASS check-inbound exit=0 pass=32 (floor 32) fail=0 held=0
+PASS check-gateway-fetch exit=0 pass=28 (floor 28) fail=0 held=0
+PASS check-gateway-fixes exit=0 pass=34 (floor 34) fail=0 held=0
+PASS check-gateway-lookup-disjoint exit=0 pass=8 (floor 8) fail=0 held=0
+PASS check-gateway-fetch-stream exit=0 pass=37 (floor 37) fail=0 held=0
+PASS check-uplink-fetch exit=0 pass=21 (floor 21) fail=0 held=0
+PASS check-http-wire-route exit=0 pass=15 (floor 15) fail=0 held=0
+PASS check-uplink exit=0 pass=16 (floor 16) fail=0 held=0
+PASS check-uplink-guest exit=0 pass=18 (floor 18) fail=0 held=0
+PASS check-uplink-inbound exit=0 pass=49 (floor 49) fail=0 held=0
+PASS check-uplink-fixes exit=0 pass=17 (floor 17) fail=0 held=0
+PASS check-virtual-nic exit=0 pass=29 (floor 29) fail=0 held=0
+PASS check-cluster-namespace exit=0 pass=15 (floor 15) fail=0 held=0
+PASS check-aead-wasm exit=0 pass=24 (floor 24) fail=0 held=0
+PASS check-container-bridge exit=0 pass=7 (floor 7) fail=0 held=0
+PASS check-gateway-fetch-bounds exit=0 pass=6 (floor 6) fail=0 held=0
+PASS check-uplink-tls exit=0 pass=9 (floor 9) fail=0 held=0
+PASS check-tls-throughput exit=0 pass=15 (floor 15) fail=0 held=0
+PASS check-tls-bridge-bound exit=0 pass=2 (floor 2) fail=0 held=0
+PASS check-tls-fallback exit=0 pass=3 (floor 3) fail=0 held=0
+uplink gate: 25 suites, 0 failed, 0 held
+all uplink checks ran and passed
+```
+
+Claim ceilings: no peak throughput, no end-to-end speedup, no Chrome/browser sweep on this tree,
+no side-channel or constant-time audit, no reproducible-build claim (the WASM embeds a
+machine-specific debug path), and `--check` proves embedding-to-binary plus ABI/notices, not that
+the `.wasm` was built from the Rust source. W17/W18 byte counts, 24-suite stdout and A/B figures
+are historical. QUIC base64 ops, TLS 1.2 absence, the 4 MiB real-Chrome failure held pre-existing
+on both trees, the unlowered QuickJS ALS gap, the >=95% corpus gate and the stock-config real-Chrome
+`next build` without `experimental.cpus`/`staticPageGenerationTimeout` remain open; the tree already
+witnesses green dev/build via async lowering, so W19 claims no new Next.js witness. No CI run id
+is claimed.
 
 ## Not witnessed here
 
