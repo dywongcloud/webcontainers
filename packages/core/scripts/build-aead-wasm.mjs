@@ -58,7 +58,35 @@ if (check) {
         console.error('unexpected WASM export/import set: ' + exports);
         process.exit(1);
     }
-    console.log('aead wasm embedding is current (' + bytes.length + ' bytes, 6 exports, 0 imports)');
+    /* ABI v1: the Rust source, the TypeScript host and the checked-in manifest must agree. */
+    const rust = readFileSync(resolve(crate, 'src/lib.rs'), 'utf8');
+    const host = readFileSync(resolve(root, 'src/process/executors/node/runtime/capabilities/aead-wasm.ts'), 'utf8');
+    const abi = readFileSync(resolve(crate, 'ABI.md'), 'utf8');
+    const layout = [['CAP', 65536], ['KEY_OFF', 0], ['NONCE_OFF', 32], ['AAD_OFF', 44], ['DATA_OFF', 108], ['AAD_MAX', 64], ['TAG', 16]];
+    for (const [name, value] of layout) {
+        if (!rust.includes(`const ${name}: usize = ${value};`) && !(name === 'TAG' && rust.includes('const TAG: usize = 16;'))) {
+            console.error('ABI mismatch in src/lib.rs: ' + name); process.exit(1);
+        }
+        /* The host reads the window from owc_capacity() instead of hard-coding CAP. */
+        if (name !== 'CAP' && !host.includes(`const ${name} = ${value};`)) {
+            console.error('ABI mismatch in aead-wasm.ts: ' + name); process.exit(1);
+        }
+        if (name === 'CAP' && !host.includes('ex.owc_capacity()')) {
+            console.error('ABI mismatch in aead-wasm.ts: window is not read from owc_capacity()'); process.exit(1);
+        }
+        if (!abi.includes(`| \`${name}\` | \`${value}\``)) {
+            console.error('ABI mismatch in ABI.md: ' + name); process.exit(1);
+        }
+    }
+    if (!abi.includes('`ABI_VERSION` | `1`')) { console.error('ABI.md has no version 1'); process.exit(1); }
+    const notices = ['NOTICE.md', 'ABI.md'];
+    for (const name of ['aes-gcm-0.10.3', 'aes-0.8.4', 'ghash-0.5.1', 'ctr-0.9.2']) {
+        notices.push(`licenses/${name}.LICENSE-MIT`, `licenses/${name}.LICENSE-APACHE`);
+    }
+    for (const name of notices) {
+        if (!existsSync(resolve(crate, name))) { console.error('missing notice: ' + name); process.exit(1); }
+    }
+    console.log('aead wasm embedding is current (' + bytes.length + ' bytes, 6 exports, 0 imports, ABI v1, ' + notices.length + ' notices)');
 } else {
     writeFileSync(target, wanted);
     console.log('wrote ' + target + ' (' + bytes.length + ' WASM bytes)');

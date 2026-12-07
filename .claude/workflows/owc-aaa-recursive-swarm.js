@@ -165,6 +165,7 @@ const winner = Object.entries(tally).sort((a, b) => b[1] - a[1])[0]
 
 phase('Discover')
 const seen = new Set(done.flatMap((r) => (r.res.findings || []).map((f) => `${r.lane}:${f.id}`)))
+const seenClaims = new Set()
 const angles = [
   'path: files and exports that must exist but do not',
   'content: stale claims, docs and type declarations',
@@ -184,7 +185,16 @@ while (dry < 2 && round < MAX_ROUNDS) {
   )))
   let fresh = 0
   for (const f of found.filter(Boolean)) for (const item of (f.findings || [])) {
-    if (seen.has(item.key)) continue
+    /* A key is a lens-local label, not identity: two distinct claims may reuse rust-path:F1.
+       Dedup on key+claim text, and suffix the label when the key is already displayed. */
+    const fingerprint = `${item.key}|${short(item.claim, 180)}`
+    if (seenClaims.has(fingerprint)) continue
+    seenClaims.add(fingerprint)
+    if (seen.has(item.key)) {
+      let n = 2
+      while (seen.has(`${item.key}#${n}`)) n++
+      item.key = `${item.key}#${n}`
+    }
     seen.add(item.key)
     extra.push(item)
     fresh++

@@ -107,6 +107,10 @@ playground restart ordering, stale docs anchors and ingress-alias plumbing are r
 not fixed claims; W13-W15 name the checks that did run. The swarm's journal, not this page, is the
 record of its per-lane tallies.
 
+## Dedup fix (W18)
+
+`wf_102272a8-a76`'s critic found that the discovery loop deduplicated findings by `item.key` alone, so 15 of 36 distinct claims were dropped when two lenses reused a label such as `rust-path:F1`. The parent now dedups on `key + short(claim, 180)` and suffixes a repeated label (`#2`, ...) so no claim is lost; `seen` still feeds the "seen keys" prompt, and `seenClaims` holds the exact identities. The critic's other named modalities are held and listed in `docs/VALIDATION_WITNESSES.md` W18.
+
 ## Claim ceiling
 
 These scripts are verification machinery, not a passing gate. The parent logs lane and discovery

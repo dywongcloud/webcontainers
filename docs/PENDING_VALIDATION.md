@@ -25,7 +25,8 @@ W13 streaming FETCH/FETCH_HEAD offline: `check-gateway-fetch-stream.mts` (37), `
 W14 `check-redis-driver.mts` (13, real ioredis in a Node-hosted guest against an in-process RESP fixture; needs `OWC_DB_PACKAGES`, NOT in the gate);
 W15 `check-virtual-nic.mts` (29), `examples/virtual-nic/live-nic.mts` (6), `check-cluster-namespace.mts` (15) and the bounded Rust/WASM measurement (no Rust code added);
 W16 real-Chrome witnesses on the published-tree clone: a browser-tab navigation to the gateway-minted NIC hostname, a page-realm streaming FETCH/FETCH_HEAD round trip, the rebuilt worker bundle loaded by Chrome, and one offline 22-suite gate run;
-W17 Rust/WASM AES-GCM: `check-aead-wasm.mts` (18), `build-aead-wasm.mjs --check`, the 24-suite gate, two eight-run 4 MiB TLS A/B controls, a real-Chrome WASM parity micro-witness, W4/W5 and the recursive swarm `wf_102272a8-a76`.
+W17 Rust/WASM AES-GCM: `check-aead-wasm.mts` (18), `build-aead-wasm.mjs --check`, the 24-suite gate, two eight-run 4 MiB TLS A/B controls, a real-Chrome WASM parity micro-witness, W4/W5 and the recursive swarm `wf_102272a8-a76`;
+W18 swarm-critic follow-ups: `wf_102272a8-a76` completed (67 agents), discovery dedup fix, ABI v1 manifest + 10 license notices with `--check` cross-checks, and an aes-256-gcm capability re-pricing; the critic's held browser/backend-marker modalities are named in W18.
 
 ## Changed files
 
@@ -162,6 +163,24 @@ W17 Rust/WASM AES-GCM: `check-aead-wasm.mts` (18), `build-aead-wasm.mjs --check`
 - `packages/core/src/process/executors/node/runtime/capabilities/tls-crypto.ts` | owc-rust-wasm-aead | W17 byte-exact parity + fixed-text refusals
 - `packages/core/src/process/executors/node/runtime/capabilities/types.ts` | owc-rust-wasm-aead | W17 optional explicit capability
 - `packages/core/src/process/executors/node/process.ts` | owc-rust-wasm-aead | W17 context wiring, W4 tsc, W5 dist
+
+## W18 critic follow-up files (owc-rust-wasm-aead)
+
+- `.claude/workflows/owc-aaa-recursive-swarm.js` | owc-rust-wasm-aead | W18 key+claim discovery dedup
+- `docs/PENDING_VALIDATION.md` | owc-rust-wasm-aead | W18 witness line + ledger
+- `docs/VALIDATION_WITNESSES.md` | owc-rust-wasm-aead | W18 critic gaps, fixes and held modalities
+- `docs/workflows.md` | owc-rust-wasm-aead | W18 dedup note
+- `packages/core/scripts/build-aead-wasm.mjs` | owc-rust-wasm-aead | W18 generated ABI/notice check
+- `packages/core/rust/owc-aead-wasm/NOTICE.md` | owc-rust-wasm-aead | W18 crate attributions
+- `packages/core/rust/owc-aead-wasm/ABI.md` | owc-rust-wasm-aead | W18 ABI v1 layout/status contract
+- `packages/core/rust/owc-aead-wasm/licenses/aes-gcm-0.10.3.LICENSE-MIT` | owc-rust-wasm-aead | W18 exact crate notice
+- `packages/core/rust/owc-aead-wasm/licenses/aes-gcm-0.10.3.LICENSE-APACHE` | owc-rust-wasm-aead | W18 exact crate notice
+- `packages/core/rust/owc-aead-wasm/licenses/aes-0.8.4.LICENSE-MIT` | owc-rust-wasm-aead | W18 exact crate notice
+- `packages/core/rust/owc-aead-wasm/licenses/aes-0.8.4.LICENSE-APACHE` | owc-rust-wasm-aead | W18 exact crate notice
+- `packages/core/rust/owc-aead-wasm/licenses/ghash-0.5.1.LICENSE-MIT` | owc-rust-wasm-aead | W18 exact crate notice
+- `packages/core/rust/owc-aead-wasm/licenses/ghash-0.5.1.LICENSE-APACHE` | owc-rust-wasm-aead | W18 exact crate notice
+- `packages/core/rust/owc-aead-wasm/licenses/ctr-0.9.2.LICENSE-MIT` | owc-rust-wasm-aead | W18 exact crate notice
+- `packages/core/rust/owc-aead-wasm/licenses/ctr-0.9.2.LICENSE-APACHE` | owc-rust-wasm-aead | W18 exact crate notice
 
 ## Out of reach (held, not rows)
 

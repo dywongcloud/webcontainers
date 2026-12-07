@@ -708,6 +708,50 @@ pre-existing on both trees, the >=95% corpus gate and the absence of a green Nex
 are all unchanged. A `cargo --offline` rebuild needs the same rustc 1.98.1 and cached crates;
 `--check` needs only Node.
 
+## W18: recursive-swarm critic follow-ups
+
+`wf_102272a8-a76` COMPLETED with 67 agents: 6 orient lanes, 42 nested-cell agents, 3 design
+approaches + 3 judges, 3 discovery rounds of 4 angles (12 agents), and 1 completeness critic.
+Its design judges ranked the "smallest honest first release" at 8.6/8.6 and the
+"reuse-binary-transport" approach at 8.5 on the security lens; both describe the design shipped
+in W17. The critic returned `NOT READY as a fully witnessed increment` and named four gaps. This
+section records exactly which are fixed and which remain held.
+
+Fixed forward in this increment: (1) discovery dedup used `item.key` alone, so 15 of 36 distinct
+claims were dropped when two lenses reused a label; `.claude/workflows/owc-aaa-recursive-swarm.js`
+now dedups on `key + short(claim, 180)` and suffixes a repeated label (`#2`, ...), with
+`seenClaims` tracked separately. (2) The four cached RustCrypto crates are `MIT OR Apache-2.0`
+while the root `LICENSE` is MIT and `packages/core/package.json` says ISC; ten notices now sit with
+the artifact (`NOTICE.md`, `ABI.md` and eight exact `licenses/*.LICENSE-{MIT,APACHE}` texts), and
+`build-aead-wasm.mjs --check` asserts all ten. (3) No versioned ABI tied `src/lib.rs` offsets and
+status codes to `aead-wasm.ts`; `ABI.md` (ABI v1) now lists the layout, the status mapping and the
+6-export/0-import contract, and `--check` cross-checks every constant against the Rust source, the
+TypeScript host and the manifest. Its whole stdout line is
+`aead wasm embedding is current (22116 bytes, 6 exports, 0 imports, ABI v1, 10 notices)`;
+`check-aead-wasm.mts` still gives 18 checks and `check-uplink-gate.mjs` still gives 24 suites.
+
+The critic also asked to re-price the actual default cipher: the design lanes measured noble
+aes-128-gcm at 222.7 us/op while `guest/modules/tls-engine.ts` puts TLS_AES_256_GCM_SHA384 first.
+A bounded re-pricing through the real capability dispatch (N=200, 16 KiB, two alternating passes
+in ONE process) gave `AES256_PARITY true` and
+`AES256_CAPABILITY_AB {"noble":112.208958,"wasm":87.9658740000001,"ratio":1.2755964659658798,"N":200,"SIZE":16384}`.
+This is a within-run ratio, NOT peak throughput; W17's raw 1.816x figure is explicitly the
+aes-128-gcm workload. The claim that the WASM arm only ever runs in a unit check is refuted by
+`check-uplink-tls.mts` (9 checks, real `OpenWebContainer`) and the two eight-run 4 MiB TLS A/B
+controls (also real containers), all of which go through `process.ts`'s capability context; the
+floored `check-tls-throughput.mts` deliberately keeps `context = {}` as a noble-only control.
+
+Still HELD (the critic's `missing` list, named not fixed): no W16-equivalent real-Chrome sweep on
+this tree (no W12 65536/262144/1048574 size sweep, no gateway/fetch/NIC re-run, no `capBytesOut`
+or `tls.aead.sealBytes` bundle marker, no re-filing of the 4 MiB real-Chrome failure); the only
+Chrome witness is W17's page-realm WASM parity micro-witness on :5174 with bytes from a local CORS
+fixture, and Vite refused the `/@fs/` capability probe (403). No backend-selection marker check,
+no cold-start/zeroization witness, no per-phase browser CPU profile, and no reproducible-build
+claim (the WASM embeds a machine-specific debug path). The two 1/3-refuted design claims keep the
+cell's rule (two refutations kill, three lenses voted); no fourth lens is claimed. The generator's
+`--check` proves embedding-to-binary, manifest and notices, NOT that the `.wasm` was built from the
+Rust source. No green Next.js dev/build, no >=95% corpus gate, no TLS 1.2, no UDP change.
+
 ## Not witnessed here
 
 A 4 MiB TLS round trip in real Chrome (fails on both trees, W12), a hidden or throttled browser tab, two concurrent browser tabs sharing one gateway, a
