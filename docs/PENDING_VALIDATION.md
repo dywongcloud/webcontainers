@@ -23,7 +23,8 @@ W11 `check-tls-throughput.mts` (15 checks: binary AEAD parity, size/AAD/prototyp
 W12 real Chrome on :5173 (small TLS handshake, 64 KiB/256 KiB/1 MiB round trips on both trees, rebuilt-bundle markers);
 W13 streaming FETCH/FETCH_HEAD offline: `check-gateway-fetch-stream.mts` (37), `check-uplink-fetch.mts` (21), `check-http-wire-route.mts` (15), W1's 22-suite gate and the recursive swarm `wf_fd0f8ac9-541` (read-only research);
 W14 `check-redis-driver.mts` (13, real ioredis in a Node-hosted guest against an in-process RESP fixture; needs `OWC_DB_PACKAGES`, NOT in the gate);
-W15 `check-virtual-nic.mts` (29), `examples/virtual-nic/live-nic.mts` (6), `check-cluster-namespace.mts` (15) and the bounded Rust/WASM measurement (no Rust code added).
+W15 `check-virtual-nic.mts` (29), `examples/virtual-nic/live-nic.mts` (6), `check-cluster-namespace.mts` (15) and the bounded Rust/WASM measurement (no Rust code added);
+W16 real-Chrome witnesses on the published-tree clone: a browser-tab navigation to the gateway-minted NIC hostname, a page-realm streaming FETCH/FETCH_HEAD round trip, the rebuilt worker bundle loaded by Chrome, and one offline 22-suite gate run.
 
 ## Changed files
 
@@ -127,6 +128,18 @@ W15 `check-virtual-nic.mts` (29), `examples/virtual-nic/live-nic.mts` (6), `chec
 - `packages/core/src/process/executors/node/runtime/guest/modules/child.ts` | owc-aaa-streaming-nic | W15 cluster Worker casing
 - `packages/core/scripts/check-cluster-namespace.mts` | owc-aaa-streaming-nic | W15 (15 checks)
 - `packages/core/scripts/check-redis-driver.mts` | owc-aaa-streaming-nic | W14 (13 checks, HELD when the offline package tree is absent)
+
+## W16 documentation / claim-ceiling updates (owc-aaa-streaming-nic)
+
+- `AGENTS.md` | owc-aaa-streaming-nic | W16 (W9-W16 pointer; 29985 bytes, under 30000)
+- `docs/PENDING_VALIDATION.md` | owc-aaa-streaming-nic | W16 witness line + ledger
+- `docs/VALIDATION_WITNESSES.md` | owc-aaa-streaming-nic | W16 literal `bsk` outputs and ceilings
+- `docs/external-databases.md` | owc-aaa-streaming-nic | W16 held-item wording
+- `docs/known-limitations.md` | owc-aaa-streaming-nic | W16 claim ceiling
+- `docs/api.md` | owc-aaa-streaming-nic | W4 tsc + pinned `packages/api/src/container/types.ts` anchors
+- `docs/architecture.md` | owc-aaa-streaming-nic | binary-answer channel diagram + text alternative
+- `packages/gateway/README.md` | owc-aaa-streaming-nic | W16 witness pointer
+- `docs/README.md` | owc-aaa-streaming-nic | W16 Mermaid render-witness ceiling (one altered block)
 
 ## Out of reach (held, not rows)
 

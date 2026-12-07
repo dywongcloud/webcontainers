@@ -461,7 +461,7 @@ CHECK PASS EACCES invariant: a gateway decision with no config is still EACCES -
 ```
 
 Claim ceilings: these are OFFLINE, Node-hosted checks over real loopback sockets and a real
-gateway/WebSocket. No real-Chrome streaming witness is claimed. `executeFetch` still buffers the
+gateway/WebSocket. W13 itself claims no real-Chrome streaming witness; W16 adds a bounded PAGE-REALM one. `executeFetch` still buffers the
 upstream response at `MAX_FETCH_BODY_BYTES` before streaming it over the wire, so unbounded
 upstream response streaming is NOT claimed. Request-body CREDIT is granted when bytes are
 BUFFERED into a bounded cap (`min(MAX_FETCH_BODY_BYTES, maxFetchBodyBytes)`, 11 MiB by default),
@@ -509,11 +509,92 @@ artifact or Rust build/CI step. Verdict: NOT faster and not more efficient end t
 code was added. These are load-dependent within-run numbers on a loaded host, NOT peak throughput
 and NOT browser/QuickJS timings; no speedup of the host-side noble AES-GCM was measured.
 
+## W16: real-Chrome witnesses on the published tree
+
+Setup (all local, no external network): a clean clone of `origin/main` at
+`135b59af827d` with `pnpm install --offline --frozen-lockfile` (562 packages
+reused, 0 downloaded), the two-step `BUILD_TARGET=worker tsup` then `tsup` build
+with `settleIO=1`, `tsc` in `packages/api` to emit its `dist`, and
+`vite --host 127.0.0.1 --port 5173 --strictPort --force` with `OWC_GATEWAY=1`
+and `OWC_GATEWAY_ALLOW=127.0.0.1:*` (a harness-only allow rule for the loopback
+fixture). This is NOT the stock playground configuration. The token from
+`/__owc/gateway/info` is never printed or quoted; only the safe fields
+`features ['tcp','dns','inbound','fetch']`, `window 262144` and
+`fetchPath /__owc/gateway/fetch` are reported. `bsk network --json` has exactly
+one worker-bundle response, `http://127.0.0.1:5173/@fs/private/tmp/owc-aaa-continue-1796677099/published/packages/core/dist/worker-code.js`
+with `200 text/javascript`, and the page's VOM contained `Network: gateway on`.
+
+The NIC example's `--hold` run minted `http://3m2bfwehxqzdjajg.localhost:59239/`
+and printed `200 LIVE_NIC:/ping:3m2bfwehxqzdjajg.localhost:59239` for its own
+host-side request. `bsk navigate` in an Agent Window (complete stdout):
+
+```
+{
+  "tab_id": 425932208,
+  "url": "http://3m2bfwehxqzdjajg.localhost:59239/ping",
+  "final_url": "http://3m2bfwehxqzdjajg.localhost:59239/ping",
+  "reached": "load"
+}
+```
+
+`bsk read --json` (verbatim transcript copy `bsk-read-nic.json` in the harness directory) returned the body
+text `LIVE_NIC:/ping:3m2bfwehxqzdjajg.localhost:59239`, and `bsk network --json` has
+`sequence 61 response GET http://3m2bfwehxqzdjajg.localhost:59239/ping 200 OK text/plain`.
+This is a real browser-tab HTTP navigation to the gateway-minted resolvable
+hostname through the proxy bound to that tab's VirtualNic, NOT a cross-origin
+fetch (the gateway sets no CORS headers).
+
+A page-realm WebSocket client then spoke the streaming wire directly: a strict
+FetchRequest on even stream 2, 8192 request-body bytes as DATA + END,
+FETCH_HEAD, then response DATA with CREDIT grants until END and CLOSE(Ok).
+`bsk evaluate --json` (complete stdout):
+
+```
+{
+  "ok": true,
+  "tab_id": 425932208,
+  "value": {
+    "closeReason": 0,
+    "creditFromGateway": 1,
+    "creditSent": 614400,
+    "dataFrames": 10,
+    "endFrames": 1,
+    "headRedirected": false,
+    "headStatus": 200,
+    "headStatusText": "OK",
+    "headUrl": "http://127.0.0.1:49321/large",
+    "maxFrame": 65536,
+    "requestBytes": 8192,
+    "responseBytes": 614400,
+    "welcomeFeatures": [
+      "tcp",
+      "dns",
+      "inbound",
+      "fetch"
+    ],
+    "window": 262144
+  }
+}
+```
+
+Claim ceilings: this is a PAGE-REALM WebSocket witness of the wire frames, not
+the guest `http.fetch` capability path. A terminal attempt to run guest
+`node -e "fetch(...)"` ended in a guest error whose tail was
+`at [eval]:1:1 Node.js v24.15.0`; the full text scrolled out of the terminal, so
+no guest-path witness or diagnosis is claimed. The fixture is an in-process
+loopback echo server on port 49321, not an external host; the gateway allow rule
+is harness-only. `executeFetch` still buffers the upstream response at
+`MAX_FETCH_BODY_BYTES`, request-body CREDIT is granted on buffering, and no
+production `vite build`, hidden tab, two-tab or gateway-restart-mid-stream
+witness is claimed. W4/W5 on the published clone: five `tsc --noEmit` exit-0 rows (transcript copy `tsc-exits.txt`
+in the harness directory; core dist and api dist were built first), and an offline gate run ended with
+the whole line `uplink gate: 22 suites, 0 failed, 0 held`.
+
 ## Not witnessed here
 
 A 4 MiB TLS round trip in real Chrome (fails on both trees, W12), a hidden or throttled browser tab, two concurrent browser tabs sharing one gateway, a
 production `vite build`, a browser-driven WebSocket `101` upgrade, a raw-TCP bridge port in a
-browser, a real-Chrome streaming FETCH/FETCH_HEAD round trip (W13 is offline only), a restart of the published Vite-plugin
+browser, a real-Chrome guest `http.fetch` streaming round trip (W16 is a page-realm WebSocket witness), a restart of the published Vite-plugin
 gateway that keeps the same page (Vite's dev client reloads it; only the standalone CLI route in
 W10 kept a page), a browser page with no token anywhere in runtime memory, TLS 1.2, UDP, a driver
 other than `pg`/`ioredis`, the QuickJS ALS invariant (Next 16 dev/prerender), Fast Refresh
