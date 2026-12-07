@@ -295,7 +295,7 @@ W11's fenced block mixed truncated lines from three suites and two runs while ca
 verbatim, the W1/W6 shadowed-gate literal used an earlier revision's floor, and the ledger quoted
 a stale AGENTS.md byte count. Every quoted block in W1/W11/W12 is now whole lines verbatim from a
 named log, the stale literals are corrected, and the AGENTS.md audit note says 29942 bytes (that figure is
-historical to c2f08a46; this tree's AGENTS.md is 29958 bytes). The
+historical to c2f08a46; the W16 tree was 29958 bytes and W17 is 29984). The
 tree was edited during that panel, so its verdict is not a judgement of this final revision. The QUIC guest bundle still uses the base64 `tls.aead.seal`/`open` ops and is NOT sped
 up. TLS 1.2 is still refused; `OWC_LIVE=1` printed
 `live registry.npmjs.org error ERR_SSL_TLSV1_ALERT_PROTOCOL_VERSION`. No claim about a green Next.js
@@ -504,10 +504,11 @@ preserved historical `worker` key leaves the guest one key longer than the host,
 A READ-ONLY Rust/WASM lane measured a 418-byte `no_std` wasm32 header codec against the existing
 JS `encodeFrame` in one Node process (`N=200000`, 16 KiB body): JS header 356.5 ns/op, WASM call
 20.9 ns/op, but the realistic WASM boundary (copy in, call, copy out) 5033.1 ns/op vs JS full
-encode 4733.9 ns/op; initial linear memory 1 MiB. The repo has no Cargo.toml, Rust source, .wasm
-artifact or Rust build/CI step. Verdict: NOT faster and not more efficient end to end, so no Rust
-code was added. These are load-dependent within-run numbers on a loaded host, NOT peak throughput
-and NOT browser/QuickJS timings; no speedup of the host-side noble AES-GCM was measured.
+encode 4733.9 ns/op; initial linear memory 1 MiB. At W15 time the repo had no Cargo.toml, Rust
+source, .wasm artifact or Rust build/CI step; W17 later shipped all four for a different, measured
+hot path. W15 verdict: NOT faster and not more efficient end to end for that wire frame codec, so no
+Rust code was added in that increment. These are load-dependent within-run numbers on a loaded host, NOT peak throughput
+and NOT browser/QuickJS timings; W15 did not measure the host-side noble AES-GCM (W17 did).
 
 ## W16: real-Chrome witnesses on the published tree
 
@@ -589,6 +590,123 @@ production `vite build`, hidden tab, two-tab or gateway-restart-mid-stream
 witness is claimed. W4/W5 on the published clone: five `tsc --noEmit` exit-0 rows (transcript copy `tsc-exits.txt`
 in the harness directory; core dist and api dist were built first), and an offline gate run ended with
 the whole line `uplink gate: 22 suites, 0 failed, 0 held`.
+
+## W17: Rust/WASM AES-GCM on the TLS 1.3 record path
+
+The user asked for an adversarial recursive-swarm review and a Rust→WASM rewrite where it makes
+sense. The chosen surface is the host-side AES-GCM called by `tls.aead.sealBytes`/`openBytes`:
+`@noble/ciphers` (pure JS) was the remaining CPU cost after W11's base64→binary channel. The Rust
+crate `packages/core/rust/owc-aead-wasm` (no_std, `aes-gcm 0.10.3`, `aes 0.8.4`, `ghash 0.5.1`,
+`ctr 0.9.2`, pinned Cargo.lock, `-D warnings`, `+simd128,+bulk-memory`) builds a 22116-byte WASM
+module with exactly 6 exports and 0 imports. It is checked in as `owc-aead.wasm`, with its base64
+embedding generated into `aead-wasm-bytes.ts` by `scripts/build-aead-wasm.mjs`; a fresh clone
+needs NO Rust toolchain to build, check or run the container. `createAeadWasm()` returns one lazy
+instance owned by ONE process's capability context; there is no module-level WASM instance. The
+binary registry, wire, argument shape, guest TLS engine and QUIC guest bundle are unchanged.
+AES-GCM outside the module's bounded window, `chacha20-poly1305`, an older runtime without the
+WASM feature and a null capability all answer through the unchanged noble path. A WASM trap or an
+unknown status fails closed with the fixed-text `ERR_TLS_INVALID_ARG`; `-6` maps only to
+`ERR_TLS_BAD_RECORD_MAC`, so argument and authentication errors are never swapped.
+
+Complete stdout of `node scripts/check-uplink-gate.mjs` on the implementation tree:
+
+```
+PASS uplink-protocol exit=0
+PASS ca-roots exit=0
+PASS aead-wasm exit=0
+PASS check-gateway exit=0 pass=202 (floor 202) fail=0 held=0
+PASS check-wire exit=0 pass=60 (floor 60) fail=0 held=0
+PASS check-inbound exit=0 pass=32 (floor 32) fail=0 held=0
+PASS check-gateway-fetch exit=0 pass=28 (floor 28) fail=0 held=0
+PASS check-gateway-fixes exit=0 pass=34 (floor 34) fail=0 held=0
+PASS check-gateway-fetch-stream exit=0 pass=37 (floor 37) fail=0 held=0
+PASS check-uplink-fetch exit=0 pass=21 (floor 21) fail=0 held=0
+PASS check-http-wire-route exit=0 pass=15 (floor 15) fail=0 held=0
+PASS check-uplink exit=0 pass=16 (floor 16) fail=0 held=0
+PASS check-uplink-guest exit=0 pass=18 (floor 18) fail=0 held=0
+PASS check-uplink-inbound exit=0 pass=49 (floor 49) fail=0 held=0
+PASS check-uplink-fixes exit=0 pass=17 (floor 17) fail=0 held=0
+PASS check-virtual-nic exit=0 pass=29 (floor 29) fail=0 held=0
+PASS check-cluster-namespace exit=0 pass=15 (floor 15) fail=0 held=0
+PASS check-aead-wasm exit=0 pass=18 (floor 18) fail=0 held=0
+PASS check-container-bridge exit=0 pass=7 (floor 7) fail=0 held=0
+PASS check-gateway-fetch-bounds exit=0 pass=6 (floor 6) fail=0 held=0
+PASS check-uplink-tls exit=0 pass=9 (floor 9) fail=0 held=0
+PASS check-tls-throughput exit=0 pass=15 (floor 15) fail=0 held=0
+PASS check-tls-bridge-bound exit=0 pass=2 (floor 2) fail=0 held=0
+PASS check-tls-fallback exit=0 pass=3 (floor 3) fail=0 held=0
+uplink gate: 24 suites, 0 failed, 0 held
+all uplink checks ran and passed
+```
+
+`tsx scripts/check-aead-wasm.mts` gives 18 checks: embedding/generator parity, byte-exact
+aes-128/256 seal and open parity with noble (SHA-256
+`f611b882c070a71a46feb01f82c2f8aa949a8f12f69564593ac666c865000172` for aes-128),
+corrupted-tag/short-record/wrong-key/unknown-algorithm/oversize-AAD refusals, AAD-over-window
+and record-over-window noble fallbacks, chacha20-poly1305 unchanged, null capability unchanged,
+and a capability-level A/B reported without a load-sensitive speedup gate (one observed run
+`WASM_AB noble=49.8 ms wasm=36.8 ms N=200 RATIO=1.355`); the suite asserts byte identity only.
+
+Raw AEAD A/B in ONE Node process (same key/nonce/AAD/16 KiB record, N=200, alternating warm-up):
+the SIMD128 build measured `jsSealMs 63.3`, `jsOpenMs 59.9`, `wasmSealMs 36.5`,
+`wasmOpenMs 31.3`, `sealRatio 1.734`, `openRatio 1.912`, `bothRatio 1.816`, with
+`parity true`, `openParity true`, `tagRefusal true`, `parity256 true` and the same SHA-256 as
+noble. The non-SIMD build was `27202` bytes and only `bothRatio 1.320`, so the checked-in module
+is the SIMD128 one.
+
+End-to-end 4 MiB TLS round trip, two-tree eight-run alternating A/B in ONE Node process each
+against the same TLS echo server and gateway (published `4b3275b` noble baseline vs this tree):
+`AB_MEDIAN published=399 ms rust-wasm=335.5 ms RATIO=1.189` with
+`AB_RUNS {"published":[484,400,398,349],"binary-aead":[292,329,350,342]}`, and a second run
+`AB_MEDIAN published=407 ms rust-wasm=320.5 ms RATIO=1.270` with
+`AB_RUNS {"published":[454,440,368,374],"binary-aead":[319,389,308,322]}`. Every run had the
+same SHA-256 and byte count. These are load-dependent within-run ratios, NOT peak throughput:
+one earlier four-run control of the same pair gave `MEDIAN published=415 ms binary-aead=493 ms
+RATIO=0.842`, and the stock `check-tls-throughput.mts` two-tree control keeps its historical
+`ratio >= 1.5` floor for the base64→binary pair, so that control is NOT green for this pair;
+the portable 15-check suite (no baseline) is green in the gate.
+
+Real Chrome on the Vite `--force` build of this tree (page realm, WASM bytes served by a local
+CORS fixture, NO claim about the guest TLS path in Chrome): `bsk evaluate --json` complete stdout:
+
+```
+{
+  "ok": true,
+  "tab_id": 425932237,
+  "value": {
+    "N": 200,
+    "badTagRc": -6,
+    "cap": 65536,
+    "dataOff": 108,
+    "exports": [
+      "memory",
+      "owc_buffer",
+      "owc_capacity",
+      "owc_data_offset",
+      "owc_open",
+      "owc_seal"
+    ],
+    "hash": "f611b882c070a71a46feb01f82c2f8aa949a8f12f69564593ac666c865000172",
+    "imports": 0,
+    "moduleBytes": 22116,
+    "origin": "http://127.0.0.1:5174",
+    "sealMs": 101.4,
+    "sealNsPerOp": 507125
+  }
+}
+```
+
+W4/W5 on this tree: five `tsc --noEmit` runs clean, two-step `BUILD_TARGET=worker tsup` then
+`tsup` with `settleIO=1`, and `worker-code.js` carrying the generated embedding. The W16
+real-Chrome wire and NIC-tab witnesses are prior published facts, not re-run here.
+
+Claim ceilings: no peak-throughput claim, no end-to-end speedup claim from a single run, no
+side-channel/constant-time audit of the RustCrypto soft backend (only byte parity, tag refusal
+and bounds are witnessed), no CI run id (no `.github/workflows` YAML). The W11/W12 TLS 1.3
+ratios, the QUIC guest bundle's base64 ops, TLS 1.2 absence, the 4 MiB real-Chrome failure held
+pre-existing on both trees, the >=95% corpus gate and the absence of a green Next.js dev/build
+are all unchanged. A `cargo --offline` rebuild needs the same rustc 1.98.1 and cached crates;
+`--check` needs only Node.
 
 ## Not witnessed here
 

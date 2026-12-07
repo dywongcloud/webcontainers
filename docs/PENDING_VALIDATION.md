@@ -9,7 +9,7 @@ no-reload witness for a gateway-ONLY restart: its page origin is a harness-only 
 it does NOT cover restarting the published Vite plugin. W2's browser runs used a stale worker
 bundle through two wrong workspace links; W9 is the corrected-bundle re-run to cite.
 
-Witnesses: W1 `node scripts/check-uplink-gate.mjs` (22 suites, default offline; one `OWC_LIVE=1` run was green on this host but its stdout is NOT quoted in this ledger);
+Witnesses: W1 `node scripts/check-uplink-gate.mjs` (24 suites from W17, default offline; W13 quotes the earlier 22-suite stdout verbatim; one `OWC_LIVE=1` run of the 22-suite gate was green on this host but its stdout is NOT quoted in this ledger);
 W2 real Chrome on :5173 (PG_OK, REDIS_OK, DENIED, TLS_OK, REST_OK, EXPOSE :3000, host-side 200, /info 421; pre-link-correction bundle);
 W3 `check-container-bridge.mts` (container.expose + gateway restart with a new token in a Node-hosted container);
 W4 `tsc --noEmit` for gateway, core, api, playground app and playground node;
@@ -24,11 +24,12 @@ W12 real Chrome on :5173 (small TLS handshake, 64 KiB/256 KiB/1 MiB round trips 
 W13 streaming FETCH/FETCH_HEAD offline: `check-gateway-fetch-stream.mts` (37), `check-uplink-fetch.mts` (21), `check-http-wire-route.mts` (15), W1's 22-suite gate and the recursive swarm `wf_fd0f8ac9-541` (read-only research);
 W14 `check-redis-driver.mts` (13, real ioredis in a Node-hosted guest against an in-process RESP fixture; needs `OWC_DB_PACKAGES`, NOT in the gate);
 W15 `check-virtual-nic.mts` (29), `examples/virtual-nic/live-nic.mts` (6), `check-cluster-namespace.mts` (15) and the bounded Rust/WASM measurement (no Rust code added);
-W16 real-Chrome witnesses on the published-tree clone: a browser-tab navigation to the gateway-minted NIC hostname, a page-realm streaming FETCH/FETCH_HEAD round trip, the rebuilt worker bundle loaded by Chrome, and one offline 22-suite gate run.
+W16 real-Chrome witnesses on the published-tree clone: a browser-tab navigation to the gateway-minted NIC hostname, a page-realm streaming FETCH/FETCH_HEAD round trip, the rebuilt worker bundle loaded by Chrome, and one offline 22-suite gate run;
+W17 Rust/WASM AES-GCM: `check-aead-wasm.mts` (18), `build-aead-wasm.mjs --check`, the 24-suite gate, two eight-run 4 MiB TLS A/B controls, a real-Chrome WASM parity micro-witness, W4/W5 and the recursive swarm `wf_102272a8-a76`.
 
 ## Changed files
 
-- `AGENTS.md` | owc-aaa-claims-closure, owc-tls-throughput | W1 gate + W4 tsc + W7 docs grep + W8 blob compare + W11/W12 + full audit (29942 bytes at c2f08a46; this tree's AGENTS.md is 29958 bytes)
+- `AGENTS.md` | owc-aaa-claims-closure, owc-tls-throughput | W1 gate + W4 tsc + W7 docs grep + W8 blob compare + W11/W12 + full audit (29942 bytes at c2f08a46; 29958 at W16; 29984 at W17)
 - `Readme.md` | owc-aaa-claims-closure | W7 docs grep + W8 published blob compare + W1 gate
 - `apps/playground/src/App.tsx` | owc-aaa-inbound-exposure | W1 gate + W2 real Chrome + W3 full-container bridge + W4 tsc + W5 dist
 - `apps/playground/src/hooks/useContainer.ts` | owc-aaa-inbound-exposure | W1 gate + W2 real Chrome + W3 full-container bridge + W4 tsc + W5 dist
@@ -140,6 +141,27 @@ W16 real-Chrome witnesses on the published-tree clone: a browser-tab navigation 
 - `docs/architecture.md` | owc-aaa-streaming-nic | binary-answer channel diagram + text alternative
 - `packages/gateway/README.md` | owc-aaa-streaming-nic | W16 witness pointer
 - `docs/README.md` | owc-aaa-streaming-nic | W16 Mermaid render-witness ceiling (one altered block)
+
+## W17 Rust/WASM files (owc-rust-wasm-aead)
+
+- `AGENTS.md` | owc-rust-wasm-aead | W17 (W9-W17 pointer; kept under 30000 bytes)
+- `docs/PENDING_VALIDATION.md` | owc-rust-wasm-aead | W1/W17 witness lines + ledger
+- `docs/VALIDATION_WITNESSES.md` | owc-rust-wasm-aead | W17 complete gate/Chrome stdout + A/B ceilings
+- `docs/external-databases.md` | owc-rust-wasm-aead | W17 TLS throughput paragraph
+- `docs/known-limitations.md` | owc-rust-wasm-aead | W17 capability pointer
+- `docs/architecture.md` | owc-rust-wasm-aead | W17 prose only (no fenced Mermaid block changed)
+- `packages/core/scripts/check-uplink-gate.mjs` | owc-rust-wasm-aead | W17 (24 suites, floor 18)
+- `packages/core/scripts/build-aead-wasm.mjs` | owc-rust-wasm-aead | W17 generated check
+- `packages/core/scripts/check-aead-wasm.mts` | owc-rust-wasm-aead | W17 (18 checks)
+- `packages/core/rust/owc-aead-wasm/Cargo.toml` | owc-rust-wasm-aead | W17 generator + A/B
+- `packages/core/rust/owc-aead-wasm/Cargo.lock` | owc-rust-wasm-aead | W17 pinned offline crates
+- `packages/core/rust/owc-aead-wasm/src/lib.rs` | owc-rust-wasm-aead | W17 no_std crate, -D warnings
+- `packages/core/rust/owc-aead-wasm/owc-aead.wasm` | owc-rust-wasm-aead | W17 checked-in 22116-byte artifact
+- `packages/core/src/process/executors/node/runtime/capabilities/aead-wasm.ts` | owc-rust-wasm-aead | W17 lazy per-process capability
+- `packages/core/src/process/executors/node/runtime/capabilities/aead-wasm-bytes.ts` | owc-rust-wasm-aead | W17 generated embedding
+- `packages/core/src/process/executors/node/runtime/capabilities/tls-crypto.ts` | owc-rust-wasm-aead | W17 byte-exact parity + fixed-text refusals
+- `packages/core/src/process/executors/node/runtime/capabilities/types.ts` | owc-rust-wasm-aead | W17 optional explicit capability
+- `packages/core/src/process/executors/node/process.ts` | owc-rust-wasm-aead | W17 context wiring, W4 tsc, W5 dist
 
 ## Out of reach (held, not rows)
 

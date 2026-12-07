@@ -6,7 +6,7 @@ import { chacha20poly1305 } from '@noble/ciphers/chacha';
 import { sha256 } from '@noble/hashes/sha256';
 import { sha384, sha512 } from '@noble/hashes/sha512';
 import { bytesToBase64 } from '../../../../../network/virtual/host-http';
-import { BytesCapabilityHandler, CapabilityHandler, MAX_BYTES_OUT_PAYLOAD } from './types';
+import { BytesCapabilityHandler, CapabilityContext, CapabilityHandler, MAX_BYTES_OUT_PAYLOAD } from './types';
 
 /*
  * Host side of the guest TLS 1.3 engine's cryptography. Each capability is one synchronous call
@@ -538,7 +538,7 @@ const MAX_AAD_BYTES = 256;
 
 /** The fixed-size, shared validation every binary AEAD call performs before touching the cipher. */
 function aeadParameters(args: unknown, bytes: Uint8Array): {
-    algorithm: AeadAlgorithm; key: Uint8Array; nonce: Uint8Array; aad: Uint8Array; body: Uint8Array;
+    algorithm: AeadAlgorithm; algName: string; key: Uint8Array; nonce: Uint8Array; aad: Uint8Array; body: Uint8Array;
 } {
     if (bytes.length > MAX_RECORD_BYTES) throw tlsError('ERR_TLS_INVALID_ARG', 'record exceeds the size limit');
     const name = argOf(args, 'alg');
@@ -553,6 +553,7 @@ function aeadParameters(args: unknown, bytes: Uint8Array): {
     if (aad.length > MAX_AAD_BYTES) throw tlsError('ERR_TLS_INVALID_ARG', 'aad exceeds the size limit');
     return {
         algorithm,
+        algName: name as string,
         key: bytesOfLength(argOf(args, 'key'), 'key', algorithm.keyBytes),
         nonce: bytesOfLength(argOf(args, 'nonce'), 'nonce', AEAD_NONCE_BYTES),
         aad,
@@ -560,19 +561,50 @@ function aeadParameters(args: unknown, bytes: Uint8Array): {
     };
 }
 
+/**
+ * A Rust/WASM AES-GCM capability travels on this process's OWN capability context. It is used only
+ * for the two AES-GCM algorithms and only when the whole record fits its bounded linear-memory
+ * window; every other shape, every older runtime and every unsupported module stays on noble. The
+ * wire, the argument shape, the registry and the QUIC guest bundle are unchanged.
+ */
+function wasmAlg(context: CapabilityContext, name: string): 0 | 1 | null {
+    const wasm = context.aeadWasm;
+    if (wasm === undefined || wasm === null || (name !== 'aes-128-gcm' && name !== 'aes-256-gcm')) return null;
+    return name === 'aes-128-gcm' ? 0 : 1;
+}
+
 export const TLS_AEAD_BYTES_CAPABILITIES: Record<string, BytesCapabilityHandler> = {
     /** Args {alg, key, nonce, aad}; payload is plaintext bytes; answer is ciphertext with its tag. */
-    'tls.aead.sealBytes': (args, _context, bytes) => {
-        const { algorithm, key, nonce, aad, body } = aeadParameters(args, bytes);
-        return algorithm.seal(key, nonce, aad, body);
+    'tls.aead.sealBytes': (args, context, bytes) => {
+        const params = aeadParameters(args, bytes);
+        const alg = wasmAlg(context, params.algName);
+        if (alg !== null) {
+            const result = context.aeadWasm?.seal(alg, params.key, params.nonce, params.aad, params.body);
+            if (result?.kind === 'ok' && result.bytes !== undefined) return result.bytes;
+            /* A bounded shape the module refuses is an argument error, never a silent cipher fallback. */
+            if (result?.kind === 'refused') {
+                const code = result.code ?? 'ERR_TLS_INVALID_ARG';
+                throw tlsError(code, code === 'ERR_TLS_BAD_RECORD_MAC' ? 'record failed authentication' : 'record could not be sealed');
+            }
+        }
+        return params.algorithm.seal(params.key, params.nonce, params.aad, params.body);
     },
 
     /** Args {alg, key, nonce, aad}; payload is ciphertext bytes; answer is plaintext bytes. */
-    'tls.aead.openBytes': (args, _context, bytes) => {
-        const { algorithm, key, nonce, aad, body } = aeadParameters(args, bytes);
-        if (body.length < AEAD_TAG_BYTES) throw tlsError('ERR_TLS_BAD_RECORD_MAC', 'record is shorter than its tag');
+    'tls.aead.openBytes': (args, context, bytes) => {
+        const params = aeadParameters(args, bytes);
+        if (params.body.length < AEAD_TAG_BYTES) throw tlsError('ERR_TLS_BAD_RECORD_MAC', 'record is shorter than its tag');
+        const alg = wasmAlg(context, params.algName);
+        if (alg !== null) {
+            const result = context.aeadWasm?.open(alg, params.key, params.nonce, params.aad, params.body);
+            if (result?.kind === 'ok' && result.bytes !== undefined) return result.bytes;
+            if (result?.kind === 'refused') {
+                const code = result.code ?? 'ERR_TLS_INVALID_ARG';
+                throw tlsError(code, code === 'ERR_TLS_BAD_RECORD_MAC' ? 'record failed authentication' : 'record could not be opened');
+            }
+        }
         try {
-            return algorithm.open(key, nonce, aad, body);
+            return params.algorithm.open(params.key, params.nonce, params.aad, params.body);
         } catch {
             throw tlsError('ERR_TLS_BAD_RECORD_MAC', 'record failed authentication');
         }

@@ -5,8 +5,7 @@ import { RuntimeServices } from '../services';
 
 /** Everything a capability handler may touch: the calling guest process and container services. */
 export interface CapabilityContext {
-    pid: number;
-    cwd(): string;
+    pid: number;    cwd(): string;
     env(): Record<string, string>;
     fileSystem: IFileSystem;
     resolver: NodeResolver;
@@ -32,6 +31,11 @@ export interface CapabilityContext {
      * external memory -- after the process that loaded it is gone.
      */
     quickJs(): QuickJSAsyncWASMModule | undefined;
+    /**
+     * Optional Rust/WASM AES-GCM capability owned by THIS process. Absent (or null) means the
+     * unchanged noble implementation answers every binary AEAD call; no global instance exists.
+     */
+    aeadWasm?: import('./aead-wasm').AeadWasmCapability | null;
 }
 
 /**

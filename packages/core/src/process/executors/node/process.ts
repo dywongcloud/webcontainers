@@ -13,6 +13,7 @@ import { CapabilityContext, CapabilityEnvelope } from './runtime/capabilities/ty
 import { errorEnvelope, invokeAsync, invokeSync, invokeSyncBytes, invokeSyncBytesOut, invokeSyncMaybe } from './runtime/capabilities/dispatch';
 import type { MaybeAsync } from './runtime/capabilities/dispatch';
 import { CAPABILITIES } from './runtime/capabilities/index';
+import { createAeadWasm } from './runtime/capabilities/aead-wasm';
 import { bindVmRuntime, armVmBudget, cancelVmRuntime, takeVmInterruption, unbindVmRuntime, yieldVmSlice } from './runtime/capabilities/vm';
 import { enterSyncRun, leaveSyncRun, nodeSyncRunner, sleepMs, syncRunActive } from './pump';
 import type { NodeFlagAnswer, NodeRunOptions } from './flags';
@@ -1946,7 +1947,9 @@ export class NodeProcess extends Process {
             output: (message) => this.emitGuestOutput(message),
             /* Read at the moment a synchronous child is spawned, and handed to that child: a module
                no process still needs is a whole WebAssembly instance nothing would take back. */
-            quickJs: () => this.quickJs
+            quickJs: () => this.quickJs,
+            /* One explicit Rust/WASM AES-GCM capability per process; null keeps the noble path. */
+            aeadWasm: createAeadWasm()
         };
     }
 

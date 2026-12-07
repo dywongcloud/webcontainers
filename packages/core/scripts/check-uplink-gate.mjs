@@ -36,6 +36,8 @@ const SUITES = [
     /* Virtual NIC / hostname / proxy-binding example and the node:cluster namespace casing fix. */
     { name: 'check-virtual-nic', cwd: root, script: 'scripts/check-virtual-nic.mts', floor: 29, env: {} },
     { name: 'check-cluster-namespace', cwd: root, script: 'scripts/check-cluster-namespace.mts', floor: 15, env: {} },
+    /* The Rust/WASM AES-GCM arm: byte-exact parity, error paths, fallbacks and a within-run A/B. */
+    { name: 'check-aead-wasm', cwd: root, script: 'scripts/check-aead-wasm.mts', floor: 18, env: {} },
     { name: 'check-container-bridge', cwd: root, script: 'scripts/check-container-bridge.mts', floor: 7, env: {} },
     { name: 'check-gateway-fetch-bounds', cwd: gateway, script: 'scripts/check-gateway-fetch-bounds.mts', floor: 6, env: {} },
     /* OWC_LIVE=1 adds the public-host canary (needs the internet); the default gate is offline. */
@@ -59,6 +61,7 @@ const SUITES = [
 const generated = [
     { name: 'uplink-protocol', cwd: root, command: 'node', args: ['scripts/build-uplink-protocol.mjs', '--check'] },
     { name: 'ca-roots', cwd: root, command: 'node', args: ['scripts/build-ca-roots.mjs', '--check'] },
+    { name: 'aead-wasm', cwd: root, command: 'node', args: ['scripts/build-aead-wasm.mjs', '--check'] },
 ];
 
 function run(entry) {
