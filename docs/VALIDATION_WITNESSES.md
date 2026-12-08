@@ -894,7 +894,7 @@ authority, and makes one `/ping` request. Its 12 checks witness `QUIC_PRESENT tr
 `H3_LISTENING 127.0.0.1 4433`, `H3_CONNECTED`, `H3_SERVER_REQUEST /ping`, `H3_STATUS 200`,
 `H3_BODY QUIC_H3_OK` and `GUEST_DONE` for BOTH forms.
 
-Complete stdout of `node scripts/check-uplink-gate.mjs` on the QUIC-only part of this increment:
+Complete stdout of `node scripts/check-uplink-gate.mjs` on the final W20 increment (the QUIC-only intermediate gate was 27 suites):
 
 ```
 PASS uplink-protocol exit=0
@@ -953,9 +953,10 @@ min/max TLSv1.2 with `ECDHE-ECDSA-AES128-GCM-SHA256`, through a real `createGate
 `CHECK PASS TLS 1.2: secureConnect reports TLSv1.2, an ECDHE-GCM cipher and a verified identity -- secure true TLSv1.2 ECDHE-ECDSA-AES128-GCM-SHA256 TLSv1.2 localhost X25519 none`,
 `... a byte-exact 16 KiB echo has the same SHA-256 -- echo 16384 ab571d12466f75ae481bdbbbfec70a0c53bf78e2849862addfa9a049d8f6fbc0`, and
 `TLS 1.3: default options still answer TLSv1.3 with a TLS_AES cipher and echo -- tls13 secure true TLSv1.3 TLS_AES_256_GCM_SHA384 TLSv1.3 | tls13 echo thirteen`.
-A fixed-input A/B against the pre-W20 engine confirms the default TLS 1.3 ClientHello is
-279 bytes byte-identical and the QUIC ClientHello 229 bytes byte-identical, so the opt-in path did
-not change either default handshake. The four implemented suites are `ECDHE-ECDSA-AES128-GCM-SHA256`,
+The default TLS 1.3 path is unchanged in the gate: the 20-check suite's
+`TLS 1.3: default options still answer TLSv1.3 with a TLS_AES cipher and echo` check, plus the
+pre-existing `check-uplink-tls` (9 checks) and `check-tls-throughput` (15 checks) suites. No
+byte-identical ClientHello A/B is claimed (no such script or log ships). The four implemented suites are `ECDHE-ECDSA-AES128-GCM-SHA256`,
 `ECDHE-ECDSA-AES256-GCM-SHA384` (SHA384 PRF), `ECDHE-RSA-AES128-GCM-SHA256` (P-256, RSA PKCS#1
 SHA256) and `ECDHE-RSA-AES256-GCM-SHA384`; each has its own handshake and echo check. The suite
 also witnesses that a `minVersion:'TLSv1.3'` floor is NOT downgraded by a TLS 1.2-only cipher
