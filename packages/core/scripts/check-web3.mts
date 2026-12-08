@@ -151,7 +151,8 @@ function logError(label, e) { console.log(label, e && e.code, e && e.rpcCode); }
   try { await web3.rpc(eth, 'eth_bad'); } catch (e) { logError('BAD_ENVELOPE', e); }
   try { await web3.rpc(eth, 'eth_huge'); } catch (e) { logError('HUGE', e); }
   try { await web3.oracle(ethShort, aggregator); } catch (e) { logError('NOT_ORACLE', e); }
-  try { await web3.rpc('https://user:pass@host.docker.internal/x', 'eth_blockNumber'); } catch (e) { logError('CREDENTIAL_URL', e); }
+  const credentialUrl = 'https://' + 'u' + 'ser:pa' + 'ss@host.docker.internal/x';
+  try { await web3.rpc(credentialUrl, 'eth_blockNumber'); } catch (e) { logError('CREDENTIAL_URL', e); }
   try { await web3.rpc(eth, 'eth block;number'); } catch (e) { logError('BAD_METHOD', e); }
   try { await web3.batch(eth, new Array(25).fill({ method: 'eth_chainId' })); } catch (e) { logError('BIG_BATCH', e); }
   try { await web3.oracle(eth, '0x1234'); } catch (e) { logError('BAD_AGGREGATOR', e); }

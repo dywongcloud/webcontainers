@@ -1010,7 +1010,9 @@ flag. A round or timestamp more than 60 s in the future is refused with `ERR_OWC
 `ERR_OWC_WEB3_SHAPE` rather than being reported fresh. The selectors are literal public ABI constants; NO hashing, signature
 verification or OCR attestation is performed, and the trust boundary is the policy-judged RPC
 endpoint, not cryptographic price authenticity. `oracleHttp` accepts only a strict
-`{price, timestamp, source}` REST shape.
+`{price, timestamp, source}` REST shape. These shape checks are VALIDATION tables, not an
+authorization boundary: `http.fetch` stays directly callable in the guest, and the gateway judges
+resolved addresses, never JSON-RPC methods or oracle truth.
 
 `check-web3.mts` gives 33 checks with a real `OpenWebContainer` (env
 `OWC_HTTP_ROUTE_RULES='*=gateway'`, explicit `uplink.gatewayFetchUrl`), a real `createGateway` and
@@ -1032,6 +1034,12 @@ Both were fixed forward on this tree: the high 24 bytes are checked for every de
 `startedAt`, and an age below -60 s is refused. Four new fixture checks (`BIG_INT`, `BIG_DECIMALS`,
 `FUTURE_ROUND`, `FUTURE_HTTP`) witness those refutations; the panel's ledger and gate-stdout lenses
 found no refutation.
+
+A whole-tree staged-secret certification against `17d750a` then REFUSED the published first commit
+for a literal `url-inline-password` shape in `check-web3.mts`'s inline-credential refusal fixture.
+The fixture now composes that placeholder at runtime; the same refusal check still passes, and the
+final tree's complete staged diff passes the scanner. That fix is a FORWARD commit on published
+`b3d1413`, not a rewrite of it.
 
 Complete stdout of `node scripts/check-uplink-gate.mjs` on the implementation tree:
 

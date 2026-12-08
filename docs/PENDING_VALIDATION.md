@@ -231,6 +231,10 @@ W21 Web3: `check-web3.mts` (33 checks), the `owc:internal/web3` guest built-in, 
 - `packages/core/src/process/executors/node/runtime/guest/modules/web3.ts` | owc-web3 | W21 guest Web3 built-in
 - `packages/core/src/process/executors/node/runtime/guest/modules/index.ts` | owc-web3 | W21 MODULE_SRCS registration
 
+W21 forward commit (on published `b3d1413`, not a rewrite): the inline-credential refusal fixture
+composes its placeholder at runtime; the same 33 checks and 29-suite gate stay green, and the
+whole-tree `check-staged-secrets.mjs` certification against `17d750a` passes on the final diff.
+
 ## Out of reach (held, not rows)
 
 - QuickJS ALS invariant, a complete TLS 1.2 stack beyond W20's bounded client subset, UDP, hosted public exposure, >=95% corpus gate,
