@@ -126,6 +126,16 @@ three-lens cells, design judges, discovery rounds and a completeness critic. Its
 drove the `check-quic-present.mts` witness, the generated-bundle gate check and the localhost
 UDP-family dial fix; its TLS 1.2 findings are recorded in `docs/VALIDATION_WITNESSES.md` W20.
 
+## W21 run record
+
+`wf_4af7be8a-27f` ran the recursive parent on frozen `17d750a` with five read-only orient lanes
+(Web3 surfaces, RPC design, oracles, witnesses, adversarial refuter) and nested three-lens cells.
+Its surface and oracle lanes converged on one guest `String.raw` snippet registering
+`BF['owc:internal/web3']` in `MODULE_SRCS` with no new capability, frame, endpoint or policy rule;
+its witness lane designed the loopback fixtures; its refuter found no hard mechanism a bounded
+increment must break the gate or the zero-trust policy. W21 records the resulting 33-check suite
+and the 29-suite gate.
+
 ## Claim ceiling
 
 These scripts are verification machinery, not a passing gate. The parent logs lane and discovery

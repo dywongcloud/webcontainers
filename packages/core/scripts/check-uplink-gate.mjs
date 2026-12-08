@@ -27,6 +27,8 @@ const SUITES = [
     { name: 'check-gateway-fixes', cwd: gateway, script: 'scripts/check-gateway-fixes.mts', floor: 34, env: {} },
     /* A shared name lookup may never carry one session's AbortSignal to another session's callers. */
     { name: 'check-gateway-lookup-disjoint', cwd: gateway, script: 'scripts/check-gateway-lookup-disjoint.mts', floor: 8, env: {} },
+    /* Web3 JSON-RPC and oracle reads through a real gateway with loopback fixtures. */
+    { name: 'check-web3', cwd: root, script: 'scripts/check-web3.mts', floor: 33, env: {} },
     /* QUIC v1 / HTTP/3 in-container loopback reachability; no browser or external UDP. */
     { name: 'check-quic-present', cwd: root, script: 'scripts/check-quic-present.mts', floor: 12, env: {} },
     /* Opt-in TLS 1.2 client subset against a local TLSv1.2-pinned server; default stays TLS 1.3. */

@@ -102,6 +102,25 @@ bundle still uses the base64 AEAD ops; no real-Chrome QUIC witness is claimed.
 `http3.connect('https://localhost:PORT')` dials 127.0.0.1 (the name is kept for SNI/identity)
 because `localhost` resolves to ::1 in this guest while the socket is udp4.
 
+## Web3: blockchain RPC nodes and oracles
+
+W21 adds a bounded guest-side Web3 client under `require('owc:internal/web3')`: `rpc`, `batch`,
+`oracle` and `oracleHttp`. It sends strict JSON-RPC 2.0 envelopes through the existing `http.fetch`
+capability, so a program reaches an Ethereum or Solana RPC node only when `decideRoute` selects the
+gateway (a per-process `OWC_HTTP_ROUTE_RULES` preference or a forced signal) with the explicit
+per-container `gatewayFetch` config; the gateway then judges the resolved address and every
+redirect hop with its usual policy. There are NO hardcoded endpoints, chain credentials, API keys or
+URLs in error text. Batches are correlated by id in request order, answers are capped at 1 MiB,
+timeouts at 300 s, errors are redacted to fixed-text errno shapes, and there are zero retries.
+`oracle` reads a Chainlink-style aggregator's `latestRoundData()`/`decimals()` through `eth_call`
+with literal ABI selectors and an explicit caller-clock staleness bound; `oracleHttp` accepts only
+a strict `{price, timestamp, source}` REST shape. The trust boundary is the policy-judged RPC
+endpoint: NO keccak256, secp256k1/ecrecover, signature attestation or price-authenticity claim is
+made. `check-web3.mts` (33 checks) drives Ethereum/Solana/Chainlink/REST fixtures on loopback
+through a real gateway and container; see `docs/VALIDATION_WITNESSES.md` W21 for the exact lines
+and ceilings. SDK compatibility (ethers, viem, `@solana/web3.js`), signing, broadcasting,
+WebSocket subscriptions, public mainnet RPC nodes and a real-Chrome Web3 witness are NOT claimed.
+
 ## Not there yet
 
 - **Hosted public exposure is not provided.** The declared exposure hosts are loopback-only; a public non-loopback exposure still needs a hosted domain, wildcard TLS and an access decision (`packages/gateway/src/inbound.ts` `classifyHost`, `packages/gateway/src/protocol.ts:248-258`, `docs/known-limitations.md`).

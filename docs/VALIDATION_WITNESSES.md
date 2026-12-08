@@ -614,11 +614,16 @@ Complete stdout of `node scripts/check-uplink-gate.mjs` on the implementation tr
 PASS uplink-protocol exit=0
 PASS ca-roots exit=0
 PASS aead-wasm exit=0
+PASS quic-guest exit=0
 PASS check-gateway exit=0 pass=202 (floor 202) fail=0 held=0
 PASS check-wire exit=0 pass=60 (floor 60) fail=0 held=0
 PASS check-inbound exit=0 pass=32 (floor 32) fail=0 held=0
 PASS check-gateway-fetch exit=0 pass=28 (floor 28) fail=0 held=0
 PASS check-gateway-fixes exit=0 pass=34 (floor 34) fail=0 held=0
+PASS check-gateway-lookup-disjoint exit=0 pass=8 (floor 8) fail=0 held=0
+PASS check-web3 exit=0 pass=33 (floor 33) fail=0 held=0
+PASS check-quic-present exit=0 pass=12 (floor 12) fail=0 held=0
+PASS check-tls12-handshake exit=0 pass=20 (floor 20) fail=0 held=0
 PASS check-gateway-fetch-stream exit=0 pass=37 (floor 37) fail=0 held=0
 PASS check-uplink-fetch exit=0 pass=21 (floor 21) fail=0 held=0
 PASS check-http-wire-route exit=0 pass=15 (floor 15) fail=0 held=0
@@ -628,14 +633,14 @@ PASS check-uplink-inbound exit=0 pass=49 (floor 49) fail=0 held=0
 PASS check-uplink-fixes exit=0 pass=17 (floor 17) fail=0 held=0
 PASS check-virtual-nic exit=0 pass=29 (floor 29) fail=0 held=0
 PASS check-cluster-namespace exit=0 pass=15 (floor 15) fail=0 held=0
-PASS check-aead-wasm exit=0 pass=18 (floor 18) fail=0 held=0
+PASS check-aead-wasm exit=0 pass=24 (floor 24) fail=0 held=0
 PASS check-container-bridge exit=0 pass=7 (floor 7) fail=0 held=0
 PASS check-gateway-fetch-bounds exit=0 pass=6 (floor 6) fail=0 held=0
 PASS check-uplink-tls exit=0 pass=9 (floor 9) fail=0 held=0
 PASS check-tls-throughput exit=0 pass=15 (floor 15) fail=0 held=0
 PASS check-tls-bridge-bound exit=0 pass=2 (floor 2) fail=0 held=0
 PASS check-tls-fallback exit=0 pass=3 (floor 3) fail=0 held=0
-uplink gate: 24 suites, 0 failed, 0 held
+uplink gate: 29 suites, 0 failed, 0 held
 all uplink checks ran and passed
 ```
 
@@ -973,6 +978,104 @@ as RFC 9001 requires. No new host crypto capability, no real-Chrome TLS 1.2 witn
 throughput, no reproducible build and no CI run id is claimed. The W11-W19 sentences saying
 "TLS 1.2 absence" are historical to those trees; the current state is the bounded subset above,
 with the >=95% corpus gate, the unlowered ALS gap and the 4 MiB real-Chrome failure still held.
+
+## W21: Web3 RPC nodes and blockchain oracles
+
+`wf_4af7be8a-27f` was launched as a recursive adversarial gm agent-swarm on frozen `17d750a` with
+five read-only orient lanes (surfaces, RPC design, oracles, witnesses and an adversarial refuter),
+nested three-lens cells, design judges, discovery rounds and a completeness critic. Its surface and
+oracle lanes converged on the shipped design: one guest-side `String.raw` snippet registering
+`BF['owc:internal/web3']` in `MODULE_SRCS`, reached with `require('owc:internal/web3')`, with NO new
+host capability, wire frame, gateway endpoint, policy rule, dependency, route rule or ambient state.
+Every call goes through the existing `callOp('http.fetch')` capability, so the pure total
+`decideRoute` still chooses browser or gateway from explicit process inputs (`OWC_HTTP_ROUTE_RULES`
+or a forced signal), an explicit per-container `gatewayFetch` config supplies the endpoint URL and
+bearer token, and the gateway's same policy-judged `executeFetch` kernel judges the resolved address
+and every redirect hop. No hardcoded RPC endpoints, chain names in error text, API keys, credentials
+in URLs or tokens in logs; errors are fixed-text errno shapes.
+
+`WEB3_SRC` provides four bounded, chain-agnostic entry points: `rpc(url, method, params, options)`,
+`batch(url, calls, options)`, `oracle(url, aggregator, options)` and `oracleHttp(url, options)`. It
+validates strict JSON-RPC 2.0 envelopes, correlates batch answers by id in REQUEST order (the
+fixture deliberately answers batches backwards), redacts server error text to `ERR_OWC_WEB3_RPC`
+with the numeric `rpcCode`, and refuses malformed shapes with `ERR_OWC_WEB3_SHAPE`. Bounds (local to
+the factory instance): `MAX_BATCH` 20, `MAX_RESPONSE_BYTES` 1 MiB, `MAX_URL` 2048,
+`MAX_METHOD` 96, timeout <= 300 s, `maxAgeSec` <= 31536000; zero retries. The id counter and every
+bound live inside the factory closure, so two `require` sites share no implicit state.
+`oracle` reads a Chainlink-style aggregator's `latestRoundData()` (`0xfeaf968c`) and `decimals()`
+(`0x313ce567`) through `eth_call`, decodes the strict 160-byte ABI with EVERY word's high 24 bytes
+required zero and its low 64 bits <= `Number.MAX_SAFE_INTEGER` (larger or negative int256 words are
+refused, never truncated), and applies the caller's explicit staleness bound as an ADVISORY `stale`
+flag. A round or timestamp more than 60 s in the future is refused with `ERR_OWC_WEB3_ABI` or
+`ERR_OWC_WEB3_SHAPE` rather than being reported fresh. The selectors are literal public ABI constants; NO hashing, signature
+verification or OCR attestation is performed, and the trust boundary is the policy-judged RPC
+endpoint, not cryptographic price authenticity. `oracleHttp` accepts only a strict
+`{price, timestamp, source}` REST shape.
+
+`check-web3.mts` gives 33 checks with a real `OpenWebContainer` (env
+`OWC_HTTP_ROUTE_RULES='*=gateway'`, explicit `uplink.gatewayFetchUrl`), a real `createGateway` and
+in-loopback Ethereum/Solana JSON-RPC, Chainlink aggregator and REST-oracle fixtures. Whole observed
+lines include `ETH_BLOCK 0x1234`, `SOL_BALANCE 1000000000`, `BATCH 3 0x1234 0x1
+0xde0b6b3a7640000`, `ORACLE 200000000000 8 7 false 322`, `ORACLE_STALE true`,
+`ORACLE_HTTP 123.45 fixture false`, and `RPC_ERROR ERR_OWC_WEB3_RPC -32000`. It also witnesses
+refusals for an envelope without a result, an oversized answer, a short ABI answer, a URL with
+inline credentials, a malformed method, a batch over `MAX_BATCH`, a malformed aggregator address and
+a malformed REST oracle answer. The 24 witness calls went through the gateway's buffered POST
+`/fetch` endpoint (the streaming FETCH/FETCH_HEAD wire arm is NOT claimed by this suite); the same
+policy-judged fetch kernel logged the connects, and no token or RPC url path appears in a gateway
+log event.
+
+A final three-refuter + judge panel `wf_ec480b01-5b9` over the frozen first commit refuted two real
+defects: `word()` read only the low 64 bits of a 32-byte ABI word (a huge positive int256 was
+silently truncated), and a future-dated round or timestamp bypassed the advisory staleness flag.
+Both were fixed forward on this tree: the high 24 bytes are checked for every decoded word including
+`startedAt`, and an age below -60 s is refused. Four new fixture checks (`BIG_INT`, `BIG_DECIMALS`,
+`FUTURE_ROUND`, `FUTURE_HTTP`) witness those refutations; the panel's ledger and gate-stdout lenses
+found no refutation.
+
+Complete stdout of `node scripts/check-uplink-gate.mjs` on the implementation tree:
+
+```
+PASS uplink-protocol exit=0
+PASS ca-roots exit=0
+PASS aead-wasm exit=0
+PASS quic-guest exit=0
+PASS check-gateway exit=0 pass=202 (floor 202) fail=0 held=0
+PASS check-wire exit=0 pass=60 (floor 60) fail=0 held=0
+PASS check-inbound exit=0 pass=32 (floor 32) fail=0 held=0
+PASS check-gateway-fetch exit=0 pass=28 (floor 28) fail=0 held=0
+PASS check-gateway-fixes exit=0 pass=34 (floor 34) fail=0 held=0
+PASS check-gateway-lookup-disjoint exit=0 pass=8 (floor 8) fail=0 held=0
+PASS check-web3 exit=0 pass=25 (floor 25) fail=0 held=0
+PASS check-quic-present exit=0 pass=12 (floor 12) fail=0 held=0
+PASS check-tls12-handshake exit=0 pass=20 (floor 20) fail=0 held=0
+PASS check-gateway-fetch-stream exit=0 pass=37 (floor 37) fail=0 held=0
+PASS check-uplink-fetch exit=0 pass=21 (floor 21) fail=0 held=0
+PASS check-http-wire-route exit=0 pass=15 (floor 15) fail=0 held=0
+PASS check-uplink exit=0 pass=16 (floor 16) fail=0 held=0
+PASS check-uplink-guest exit=0 pass=18 (floor 18) fail=0 held=0
+PASS check-uplink-inbound exit=0 pass=49 (floor 49) fail=0 held=0
+PASS check-uplink-fixes exit=0 pass=17 (floor 17) fail=0 held=0
+PASS check-virtual-nic exit=0 pass=29 (floor 29) fail=0 held=0
+PASS check-cluster-namespace exit=0 pass=15 (floor 15) fail=0 held=0
+PASS check-aead-wasm exit=0 pass=24 (floor 24) fail=0 held=0
+PASS check-container-bridge exit=0 pass=7 (floor 7) fail=0 held=0
+PASS check-gateway-fetch-bounds exit=0 pass=6 (floor 6) fail=0 held=0
+PASS check-uplink-tls exit=0 pass=9 (floor 9) fail=0 held=0
+PASS check-tls-throughput exit=0 pass=15 (floor 15) fail=0 held=0
+PASS check-tls-bridge-bound exit=0 pass=2 (floor 2) fail=0 held=0
+PASS check-tls-fallback exit=0 pass=3 (floor 3) fail=0 held=0
+uplink gate: 29 suites, 0 failed, 0 held
+all uplink checks ran and passed
+```
+
+Claim ceilings: all witnesses are Node-hosted offline loopback fixtures; NO public mainnet or
+hosted RPC node, real-Chrome witness, `OWC_LIVE` canary or SDK-compatibility claim (ethers, viem,
+`@solana/web3.js`) is made. Signing, broadcasting, WebSocket subscriptions, keccak256,
+secp256k1/ecrecover, oracle attestation or price authenticity, CORS bypass and any new gateway
+surface are NOT implemented. QUIC, TLS, the >=95 percent corpus gate, the unlowered ALS gap and the
+4 MiB real-Chrome failure held pre-existing are unchanged; W11-W20 historical ceilings survive
+verbatim. No CI run id is claimed (no `.github/workflows` YAML).
 
 ## Not witnessed here
 

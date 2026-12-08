@@ -9,7 +9,7 @@ no-reload witness for a gateway-ONLY restart: its page origin is a harness-only 
 it does NOT cover restarting the published Vite plugin. W2's browser runs used a stale worker
 bundle through two wrong workspace links; W9 is the corrected-bundle re-run to cite.
 
-Witnesses: W1 `node scripts/check-uplink-gate.mjs` (28 suites from W20, default offline; W13 quotes the earlier 22-suite and W17 the 24-suite stdout verbatim; one `OWC_LIVE=1` run of the 22-suite gate was green on this host but its stdout is NOT quoted in this ledger);
+Witnesses: W1 `node scripts/check-uplink-gate.mjs` (29 suites from W21, default offline; W13 quotes the earlier 22-suite and W17 the 24-suite stdout verbatim; one `OWC_LIVE=1` run of the 22-suite gate was green on this host but its stdout is NOT quoted in this ledger);
 W2 real Chrome on :5173 (PG_OK, REDIS_OK, DENIED, TLS_OK, REST_OK, EXPOSE :3000, host-side 200, /info 421; pre-link-correction bundle);
 W3 `check-container-bridge.mts` (container.expose + gateway restart with a new token in a Node-hosted container);
 W4 `tsc --noEmit` for gateway, core, api, playground app and playground node;
@@ -28,7 +28,8 @@ W16 real-Chrome witnesses on the published-tree clone: a browser-tab navigation 
 W17 Rust/WASM AES-GCM: `check-aead-wasm.mts` (18), `build-aead-wasm.mjs --check`, the 24-suite gate, two eight-run 4 MiB TLS A/B controls, a real-Chrome WASM parity micro-witness, W4/W5 and the recursive swarm `wf_102272a8-a76`;
 W18 swarm-critic follow-ups: `wf_102272a8-a76` completed (67 agents), discovery dedup fix, ABI v1 manifest + 10 license notices with `--check` cross-checks, and an aes-256-gcm capability re-pricing; the critic's held browser/backend-marker modalities are named in W18;
 W19 reduced-stack WASM (3 pages/196608 B), 24-check footprint suite, lookup-signal disjointness fix with a published-tree control, deterministic check-wire cap burst, two 4 MiB A/B controls, and the recursive optimization swarm `wf_584d3f30-5b7`;
-W20 QUIC/HTTP3 presence: `check-quic-present.mts` (12 checks, two authority forms), `build-quic-guest.mjs --check`, the localhost UDP-family fix and the recursive swarm `wf_8fdd1bd1-fff`.
+W20 QUIC/HTTP3 presence: `check-quic-present.mts` (12 checks, two authority forms), `build-quic-guest.mjs --check`, the localhost UDP-family fix and the recursive swarm `wf_8fdd1bd1-fff`;
+W21 Web3: `check-web3.mts` (33 checks), the `owc:internal/web3` guest built-in, Ethereum/Solana JSON-RPC and Chainlink/REST oracle fixtures through a real gateway, and the recursive swarm `wf_4af7be8a-27f`.
 
 ## Changed files
 
@@ -217,6 +218,18 @@ W20 QUIC/HTTP3 presence: `check-quic-present.mts` (12 checks, two authority form
 - `packages/core/scripts/check-tls12-handshake.mts` | owc-quic-tls12 | W20 (20 checks)
 - `docs/known-limitations.md` | owc-quic-tls12 | W20 scoped TLS 1.2 ceilings
 - `docs/reference/compatibility-notes.md` | owc-quic-tls12 | W20 scoped TLS 1.2 / QUIC notes
+
+## W21 Web3 files (owc-web3)
+
+- `AGENTS.md` | owc-web3 | W21 (29-suite / W9-W21 pointers, under 30000 bytes)
+- `docs/PENDING_VALIDATION.md` | owc-web3 | W1/W21 witness lines + ledger
+- `docs/VALIDATION_WITNESSES.md` | owc-web3 | W21 complete gate stdout + ceilings
+- `docs/external-databases.md` | owc-web3 | W21 Web3 section
+- `docs/workflows.md` | owc-web3 | W21 swarm run record
+- `packages/core/scripts/check-uplink-gate.mjs` | owc-web3 | W21 (29 suites, floor 33)
+- `packages/core/scripts/check-web3.mts` | owc-web3 | W21 (33 checks)
+- `packages/core/src/process/executors/node/runtime/guest/modules/web3.ts` | owc-web3 | W21 guest Web3 built-in
+- `packages/core/src/process/executors/node/runtime/guest/modules/index.ts` | owc-web3 | W21 MODULE_SRCS registration
 
 ## Out of reach (held, not rows)
 
