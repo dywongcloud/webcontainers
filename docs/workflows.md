@@ -117,12 +117,21 @@ record of its per-lane tallies.
 - `wf_6b4f4236-0ac`: three refuters + judge over the moving W19 tree; `survives=false` with seven mustFix items. All were closed forward: generator instantiation/ABI/global-inits assertions, total memory-section parser, affine shared-lookup budget/owner/refcount with `doneLookup` on the shared settle, explicit harness-held cap burst and state-based fairness, corrected Next.js ceiling, and an 8-check stale-deadline/late-join arm.
 - `wf_399d25ee-5ed`: confirming three-refuter + judge panel on the single committed revision `9a7584c`. All three lenses returned `refuted=false` and the judge returned `survives=true` with an empty `mustFix`; the final commit adds only W19 run-record docs on top of that frozen code.
 
+## W20 run record
+
+`wf_1c4420fd-0f4` (3 refuters + judge) killed the first frozen W20 revision with 2 REFUTED votes and 6 must-fix items; all were closed forward (TLSv1.3 version floor, mixed cipher list, two new checks, ledger rows, scoped ceilings). `wf_5283e0e4-637` (confirming panel) returned survives=true with two must-fix items (a mixed cipher list without a ceiling could downgrade TLS 1.3); both were closed forward with the no-ceiling veto and a 20th handshake check.
+`wf_8fdd1bd1-fff` ran the recursive parent on frozen `d1da007` with 46 agents (5 orient lanes, 35 nested-cell agents, 6 design approaches/judges, discovery and critic) and five read-only orient lanes
+(QUIC presence, TLS 1.2 state, witness design, docs ceilings, adversarial refuter), nested
+three-lens cells, design judges, discovery rounds and a completeness critic. Its QUIC findings
+drove the `check-quic-present.mts` witness, the generated-bundle gate check and the localhost
+UDP-family dial fix; its TLS 1.2 findings are recorded in `docs/VALIDATION_WITNESSES.md` W20.
+
 ## Claim ceiling
 
 These scripts are verification machinery, not a passing gate. The parent logs lane and discovery
 counts (`:120,:193`) and returns verdict tallies (`:216-217`). The Run record above quotes one run
 id for the read-only research swarm, but this page quotes no `CHECK PASS` line and no browser
-result; the main thread owns all builds, checks and browser witnesses. TLS 1.2, UDP, hosted public exposure, the engine-level ALS/`workStore` invariant and the
+result; the main thread owns all builds, checks and browser witnesses. A complete TLS 1.2 stack beyond W20's bounded client subset, UDP, hosted public exposure, the engine-level ALS/`workStore` invariant and the
 `>=95%` corpus finish line remain open (`docs/external-databases.md#not-there-yet`,
 `docs/compatibility.md:28`, `docs/reference/compatibility-notes.md:2039-2043`); none is closed by
 adding a workflow.

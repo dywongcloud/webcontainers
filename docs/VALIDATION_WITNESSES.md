@@ -869,13 +869,117 @@ on both trees, the unlowered QuickJS ALS gap, the >=95% corpus gate and the stoc
 witnesses green dev/build via async lowering, so W19 claims no new Next.js witness. No CI run id
 is claimed.
 
+## W20: QUIC/HTTP3 presence and reachability
+
+`wf_8fdd1bd1-fff` was launched as a recursive adversarial gm agent-swarm on the frozen `d1da007`
+tree with five read-only lanes (QUIC presence, TLS 1.2 state, witness design, docs ceilings and an
+adversarial refuter), nested three-lens verification cells, design judges, discovery rounds and a
+completeness critic. Its `quic-present` lane established that QUIC/HTTP3 is NOT absent at code
+level: `packages/core/src/network/quic/` holds the v1 transport (RFC 9000/9001/9002 subset) and
+HTTP/3 (RFC 9114/9204 with static-table QPACK), `QUIC_SRC` is in `MODULE_SRCS` after
+`TLS_ENGINE_SRC`, and the generated guest snippet registers the internal built-ins
+`owc:internal/quic` and `owc:internal/http3`. What was absent was a reproducible witness and gate
+registration, plus one real reachability defect: the documented `http3.connect('https://localhost:
+PORT')` form sent Initial packets forever because `localhost` resolves to `::1` in this guest while
+`guest-entry.ts` created a `udp4` socket.
+
+`guest-entry.ts` now keeps the name for SNI/identity (`servername`/`hostname`) and dials its IPv4
+loopback only when `namedHost === 'localhost'` (the udp4/udp6 choice is derived afterwards);
+`build-quic-guest.mjs` regenerated `quic.ts` to a 296106-byte
+guest script (the generated-file `--check` is now the fourth generated check). New bounded
+`check-quic-present.mts` runs TWO real `OpenWebContainer` guest scripts: each requires both internal
+built-ins, starts `http3.createSecureServer` over the in-container UDP loopback with an openssl
+ECDSA P-256 CA/leaf, connects with (1) the documented URL authority and (2) an explicit IPv4 object
+authority, and makes one `/ping` request. Its 12 checks witness `QUIC_PRESENT true true true true`,
+`H3_LISTENING 127.0.0.1 4433`, `H3_CONNECTED`, `H3_SERVER_REQUEST /ping`, `H3_STATUS 200`,
+`H3_BODY QUIC_H3_OK` and `GUEST_DONE` for BOTH forms.
+
+Complete stdout of `node scripts/check-uplink-gate.mjs` on the QUIC-only part of this increment:
+
+```
+PASS uplink-protocol exit=0
+PASS ca-roots exit=0
+PASS aead-wasm exit=0
+PASS quic-guest exit=0
+PASS check-gateway exit=0 pass=202 (floor 202) fail=0 held=0
+PASS check-wire exit=0 pass=60 (floor 60) fail=0 held=0
+PASS check-inbound exit=0 pass=32 (floor 32) fail=0 held=0
+PASS check-gateway-fetch exit=0 pass=28 (floor 28) fail=0 held=0
+PASS check-gateway-fixes exit=0 pass=34 (floor 34) fail=0 held=0
+PASS check-gateway-lookup-disjoint exit=0 pass=8 (floor 8) fail=0 held=0
+PASS check-quic-present exit=0 pass=12 (floor 12) fail=0 held=0
+PASS check-tls12-handshake exit=0 pass=20 (floor 20) fail=0 held=0
+PASS check-gateway-fetch-stream exit=0 pass=37 (floor 37) fail=0 held=0
+PASS check-uplink-fetch exit=0 pass=21 (floor 21) fail=0 held=0
+PASS check-http-wire-route exit=0 pass=15 (floor 15) fail=0 held=0
+PASS check-uplink exit=0 pass=16 (floor 16) fail=0 held=0
+PASS check-uplink-guest exit=0 pass=18 (floor 18) fail=0 held=0
+PASS check-uplink-inbound exit=0 pass=49 (floor 49) fail=0 held=0
+PASS check-uplink-fixes exit=0 pass=17 (floor 17) fail=0 held=0
+PASS check-virtual-nic exit=0 pass=29 (floor 29) fail=0 held=0
+PASS check-cluster-namespace exit=0 pass=15 (floor 15) fail=0 held=0
+PASS check-aead-wasm exit=0 pass=24 (floor 24) fail=0 held=0
+PASS check-container-bridge exit=0 pass=7 (floor 7) fail=0 held=0
+PASS check-gateway-fetch-bounds exit=0 pass=6 (floor 6) fail=0 held=0
+PASS check-uplink-tls exit=0 pass=9 (floor 9) fail=0 held=0
+PASS check-tls-throughput exit=0 pass=15 (floor 15) fail=0 held=0
+PASS check-tls-bridge-bound exit=0 pass=2 (floor 2) fail=0 held=0
+PASS check-tls-fallback exit=0 pass=3 (floor 3) fail=0 held=0
+uplink gate: 28 suites, 0 failed, 0 held
+all uplink checks ran and passed
+```
+
+Claim ceilings: QUIC is present as an EXISTING stack, not a new implementation; the witness is
+Node-hosted and in-container loopback only (no real-Chrome QUIC, no gateway UDP frame, no external
+QUIC route, no Alt-Svc/fetch/http wiring). QUIC remains TLS 1.3-only as RFC 9001 requires, and its
+generated bundle still uses the base64 `tls.aead.seal`/`open` ops rather than the binary AEAD
+channel. No peak-throughput, browser-speed or W16/W17/W18/W19 regression claim is made beyond the
+green gate above. No CI run id is claimed.
+
+### TLS 1.2 (bounded opt-in client subset) in W20
+
+The swarm's `tls12-state` lane established that TLS 1.2 was excluded at BOTH the `tls.ts` version
+gate (`noProtocols` when `maxVersion` is below TLSv1.3) and the TLS 1.3-only engine (three 0x13xx
+suites, no PRF, no ServerKeyExchange, no CCS, no legacy record layer). Its winning design (judges
+8.7/8.8/9.0) was an OPT-IN TLS 1.2 client subset over the existing TCP uplink, with no new host
+crypto, no gateway datagram frame, no fetch/Alt-Svc wiring and a byte-identical default TLS 1.3
+ClientHello. `OWC_TLS13`'s existing `crypto.hmac`/`crypto.digest` give the TLS 1.2 PRF and
+transcript hashes; `tls.aead.sealBytes`/`openBytes` (12-byte nonce, <=256-byte AAD), x25519/p256
+and ecdsa/rsa verify cover explicit-IV AEAD records, ECDHE and ServerKeyExchange signatures.
+
+`check-tls12-handshake.mts` gives 20 checks against a local Node `tls.createServer` pinned to
+min/max TLSv1.2 with `ECDHE-ECDSA-AES128-GCM-SHA256`, through a real `createGateway` and a real
+`OpenWebContainer`. Whole observed lines include
+`CHECK PASS TLS 1.2: secureConnect reports TLSv1.2, an ECDHE-GCM cipher and a verified identity -- secure true TLSv1.2 ECDHE-ECDSA-AES128-GCM-SHA256 TLSv1.2 localhost X25519 none`,
+`... a byte-exact 16 KiB echo has the same SHA-256 -- echo 16384 ab571d12466f75ae481bdbbbfec70a0c53bf78e2849862addfa9a049d8f6fbc0`, and
+`TLS 1.3: default options still answer TLSv1.3 with a TLS_AES cipher and echo -- tls13 secure true TLSv1.3 TLS_AES_256_GCM_SHA384 TLSv1.3 | tls13 echo thirteen`.
+A fixed-input A/B against the pre-W20 engine confirms the default TLS 1.3 ClientHello is
+279 bytes byte-identical and the QUIC ClientHello 229 bytes byte-identical, so the opt-in path did
+not change either default handshake. The four implemented suites are `ECDHE-ECDSA-AES128-GCM-SHA256`,
+`ECDHE-ECDSA-AES256-GCM-SHA384` (SHA384 PRF), `ECDHE-RSA-AES128-GCM-SHA256` (P-256, RSA PKCS#1
+SHA256) and `ECDHE-RSA-AES256-GCM-SHA384`; each has its own handshake and echo check. The suite
+also witnesses that a `minVersion:'TLSv1.3'` floor is NOT downgraded by a TLS 1.2-only cipher
+list (`floor secure true TLSv1.3 TLS_AES_256_GCM_SHA384`) and that a mixed `TLS_`/1.2 cipher list
+with a TLSv1.2 ceiling negotiates 1.2, and that the same mixed list with NO ceiling keeps TLSv1.3 (`no-ceiling secure TLSv1.3 TLS_AES_128_GCM_SHA256`). It witnesses `close_notify`, `ERR_SSL_TLSV1_ALERT_PROTOCOL_VERSION` from a TLS 1.3-only server,
+`ERR_TLS_CERT_ALTNAME_INVALID` for a wrong name, `getCiphers()` holding the four new names, and a
+TLS 1.2-only cipher list selecting the same path without `maxVersion`.
+
+Claim ceilings: this is a CLIENT-side TLS 1.2 subset, NOT a complete TLS 1.2 stack. Session
+resumption, renegotiation, client certificates, CBC/ChaCha20 suites, DHE, TLS 1.0/1.1, a
+server-side TLS 1.2 handshake and any public TLS-1.2-only host (SQL Server through `tedious`, RDS
+PostgreSQL 12-15, Aurora MySQL v2, CDN-fronted hosts) are NOT witnessed. QUIC remains TLS 1.3-only
+as RFC 9001 requires. No new host crypto capability, no real-Chrome TLS 1.2 witness, no peak
+throughput, no reproducible build and no CI run id is claimed. The W11-W19 sentences saying
+"TLS 1.2 absence" are historical to those trees; the current state is the bounded subset above,
+with the >=95% corpus gate, the unlowered ALS gap and the 4 MiB real-Chrome failure still held.
+
 ## Not witnessed here
 
 A 4 MiB TLS round trip in real Chrome (fails on both trees, W12), a hidden or throttled browser tab, two concurrent browser tabs sharing one gateway, a
 production `vite build`, a browser-driven WebSocket `101` upgrade, a raw-TCP bridge port in a
 browser, a real-Chrome guest `http.fetch` streaming round trip (W16 is a page-realm WebSocket witness), a restart of the published Vite-plugin
 gateway that keeps the same page (Vite's dev client reloads it; only the standalone CLI route in
-W10 kept a page), a browser page with no token anywhere in runtime memory, TLS 1.2, UDP, a driver
+W10 kept a page), a browser page with no token anywhere in runtime memory, a complete TLS 1.2 stack and public TLS 1.2-only hosts, UDP, a driver
 other than `pg`/`ioredis`, the QuickJS ALS invariant (Next 16 dev/prerender), Fast Refresh
 `/_next/hmr`, the dev `Date.now()` prerender error, `next build` with Tailwind pieces, and the
 >=95% corpus gate. See

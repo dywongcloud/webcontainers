@@ -87,6 +87,21 @@ Both routes are implemented; their wire shapes are frozen in `packages/gateway/s
 - **Name rules cover names; address rules cover addresses.** `OWC_GATEWAY_DENY=bad.example.com:*` refuses that name, not the address it points at: deny an address with a CIDR rule. A DNS answer is judged at every connect, and the per-destination cap counts the resolved address. Legacy spellings of an address (`2130706433`, `0x7f.1`, `127.1`) are refused as names. A lookup of `A` and `AAAA` records is filtered like a connect; other record types (`CNAME`, `MX`, `NS`, `SRV`, `TXT`, ...) are public DNS data and are returned as they are, so a name in a private zone of the operator's DNS shows its records to the container.
 - **Do not put it on the internet as it is.** On loopback the page gets a token because only your machine can ask. A gateway reachable by others hands that token to whoever loads the page: put authentication in front (a reverse proxy, an SSO gateway), and run it with `OWC_GATEWAY_SHARED=1` (or `--shared`) so that no rule can open a private address and refusals do not describe your network. Exposures are loopback-only by default: `<label>.localhost` names and allocated loopback ports are not on the internet, and hosted public exposure (a hosted domain, wildcard TLS and a decision about who may reach a tab) is NOT provided (`packages/gateway/src/protocol.ts:248-258`, `packages/gateway/src/inbound.ts` `classifyHost`, the open-boundary list in [Not there yet](#not-there-yet) and `docs/known-limitations.md`).
 
+## QUIC and HTTP/3
+
+A QUIC v1 transport (RFC 9000/9001/9002 subset) and HTTP/3 with static-table QPACK (RFC 9114/9204)
+ship inside the container. The generated `QUIC_SRC` guest snippet exposes
+`require('owc:internal/quic')` (a Node-style `createServer`/`connect` API) and
+`require('owc:internal/http3')` (an http2-shaped `createSecureServer`/`connect`/`request` API),
+backed by the guest's TLS 1.3 engine in QUIC mode and the in-container virtual UDP loopback. W20
+witnesses an HTTP/3 server and client in one real container with `H3_STATUS 200` and
+`H3_BODY QUIC_H3_OK` for both URL and IPv4-object authorities; `build-quic-guest.mjs --check`
+keeps the generated bundle current. QUIC remains TLS 1.3-only, is NOT wired into
+`fetch`/`http`/`https`/`net` or Alt-Svc, has NO gateway UDP frame or external route, and its guest
+bundle still uses the base64 AEAD ops; no real-Chrome QUIC witness is claimed.
+`http3.connect('https://localhost:PORT')` dials 127.0.0.1 (the name is kept for SNI/identity)
+because `localhost` resolves to ::1 in this guest while the socket is udp4.
+
 ## Not there yet
 
 - **Hosted public exposure is not provided.** The declared exposure hosts are loopback-only; a public non-loopback exposure still needs a hosted domain, wildcard TLS and an access decision (`packages/gateway/src/inbound.ts` `classifyHost`, `packages/gateway/src/protocol.ts:248-258`, `docs/known-limitations.md`).
@@ -94,8 +109,8 @@ Both routes are implemented; their wire shapes are frozen in `packages/gateway/s
 - **The wire path has offline and bounded real-Chrome witnesses, but no unbounded upstream response.** The `FETCH`/`FETCH_HEAD` path is witnessed offline by two frame/client halves and one capability-route check (37, 21 and 15 checks), plus the 22-suite gate; W16 adds a real-Chrome PAGE-REALM WebSocket round trip (8192 request bytes, 614400 response bytes, 10 DATA frames, CREDIT both ways, CLOSE(Ok)) and a browser-tab navigation to the gateway-minted VirtualNic hostname. Neither is a real-Chrome run of the guest `http.fetch` wire arm. The kernel still buffers the upstream response at `MAX_FETCH_BODY_BYTES` before streaming it over the wire. The buffered endpoint remains unary (`docs/VALIDATION_WITNESSES.md` W13/W16).
 - A single `write()` of more than 64 MiB fails `ENOBUFS` (host Node would buffer it); smaller writes wait for the wire.
 - **UDP never leaves the container.**
-- **TLS 1.2 is not implemented.** Servers that accept only TLS 1.2 (SQL Server through `tedious`, RDS PostgreSQL 12-15, Aurora MySQL v2, and some CDN-fronted hosts such as `registry.npmjs.org`) answer with `ERR_SSL_TLSV1_ALERT_PROTOCOL_VERSION`.
-- **TLS bulk throughput improved, but TLS 1.2 is still absent.** The old path moved every 16 KiB
+- **TLS 1.2 is implemented as a bounded client subset (W20), not as a complete TLS 1.2 stack.** A TLS 1.2-only server can now be reached with `maxVersion:'TLSv1.2'` or a TLS 1.2-only cipher list, using ECDHE_ECDSA/ECDHE_RSA with AES_128/256_GCM_SHA256/384, X25519 or P-256, PRF-based key derivation, explicit-IV AEAD records, certificate-chain and hostname verification, and a byte-exact echo witness. Still absent: session resumption, renegotiation, client certificates, CBC/ChaCha20 suites, DHE, TLS 1.0/1.1 and a server-side TLS 1.2 handshake. QUIC remains TLS 1.3-only. SQL Server through `tedious`, RDS PostgreSQL 12-15, Aurora MySQL v2 and CDN-fronted hosts have NOT been witnessed with this subset; `ERR_SSL_TLSV1_ALERT_PROTOCOL_VERSION` remains the text of an alert a peer sends.
+- **TLS bulk throughput improved, and TLS 1.2 has a bounded client subset.** The old path moved every 16 KiB
   record across the capability boundary as base64 in JSON, in both directions, and measured about
   1 MB/s. AEAD record bodies now cross as an `ArrayBuffer` (`tls.aead.sealBytes` /
   `tls.aead.openBytes` over the binary capability channel), while the algorithm, key, nonce and AAD
@@ -127,7 +142,7 @@ Both routes are implemented; their wire shapes are frozen in `packages/gateway/s
 | `getaddrinfo ENOTFOUND host.docker.internal` | there is no gateway (that name exists only through it), or an `http`/`https`/`fetch` request that `decideRoute` kept on the browser path (`packages/core/src/process/executors/node/runtime/capabilities/http.ts`) |
 | `getaddrinfo ENOTFOUND name` | the gateway's resolver does not know the name, or every address it has is refused |
 | `connect ECONNREFUSED host.docker.internal:5432` | the gateway reached the machine and nothing listens on that port |
-| `ERR_SSL_TLSV1_ALERT_PROTOCOL_VERSION` | the server accepts only TLS 1.2 |
+| `ERR_SSL_TLSV1_ALERT_PROTOCOL_VERSION` | a peer sent the protocol-version alert; W20 negotiates TLS 1.2 only when `maxVersion` or the cipher list selects the TLS 1.2 subset |
 | `UNABLE_TO_VERIFY_LEAF_SIGNATURE` | the server's certificate is not signed by a root the container trusts: pass the CA as `ca` |
 | `ECONNRESET ... the connection to the gateway was lost` | the gateway went away; the next connect opens a new session, which needs the token the page has: after a restart of the server (new token) reload the page, or set `OWC_GATEWAY_TOKEN`, or use the declared `configureGateway` refresh path (implementation contract G5; W3 is the Node-hosted witness and W10 the bounded browser witness for a gateway-only restart) |
 

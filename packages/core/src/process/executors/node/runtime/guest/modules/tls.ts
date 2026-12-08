@@ -6,14 +6,20 @@
  * helpers (BF, requireBuiltin, callCap, Buffer, process, queueMicrotask, setTimeout, OWC_TLS13).
  *
  * Behaviour, stated plainly:
- * - Protocol: TLS 1.3 only (RFC 8446); TLS 1.2 and older are never negotiated. minVersion and
- *   maxVersion accept Node's values; a range that excludes TLSv1.3 fails the handshake with
- *   ERR_SSL_NO_PROTOCOLS_AVAILABLE. Suites TLS_AES_256_GCM_SHA384, TLS_CHACHA20_POLY1305_SHA256,
- *   TLS_AES_128_GCM_SHA256; groups X25519 and P-256; CertificateVerify with ECDSA P-256/P-384 and
- *   RSA-PSS; certificate chains signed with RSA PKCS#1 v1.5, RSA-PSS or ECDSA.
+ * - Protocol: TLS 1.3 (client and server), plus a bounded CLIENT-side TLS 1.2 path selected by
+ *   maxVersion:'TLSv1.2' or a cipher list with no TLS_ names. TLS 1.2 offers only
+ *   ECDHE-RSA/ECDHE-ECDSA AES-128/256-GCM (0xc02f, 0xc030, 0xc02b, 0xc02c) with X25519/P-256,
+ *   RSA PKCS#1 v1.5 SHA256 or ECDSA P-256 ServerKeyExchange signatures, the RFC 5246 PRF,
+ *   explicit-IV AEAD records, CCS and Finished both ways. No TLS 1.2 server, resumption,
+ *   renegotiation, client certificates, CBC/ChaCha20 or TLS 1.0/1.1. A version ceiling below
+ *   TLSv1.2 fails the client with ERR_SSL_NO_PROTOCOLS_AVAILABLE; the server is TLS 1.3-only,
+ *   so any ceiling below TLSv1.3 leaves it with no protocols. TLS 1.3 suites are
+ *   TLS_AES_256_GCM_SHA384, TLS_CHACHA20_POLY1305_SHA256, TLS_AES_128_GCM_SHA256; groups X25519
+ *   and P-256; CertificateVerify with ECDSA P-256/P-384 and RSA-PSS; certificate chains signed
+ *   with RSA PKCS#1 v1.5, RSA-PSS or ECDSA.
  * - Options are validated as Node does: `ciphers` that select nothing throw ERR_SSL_NO_CIPHER_MATCH
- *   (a list naming only TLS 1.2 ciphers keeps the default TLS 1.3 suites, since Node would negotiate
- *   TLS 1.2 there); an unknown `ecdhCurve` throws ERR_CRYPTO_OPERATION_FAILED; `sigalgs` restricts the
+ *   (a list naming only TLS 1.2 ciphers selects the TLS 1.2 client path, as Node negotiates TLS 1.2
+ *   there); an unknown `ecdhCurve` throws ERR_CRYPTO_OPERATION_FAILED; `sigalgs` restricts the
  *   schemes offered and accepted, and unknown names throw as in Node. Valid names this engine lacks
  *   (the CCM suites; P-384, X448, ffdhe and ML-KEM groups; Ed25519, P-521, DSA, SHA-1 schemes) are
  *   dropped from a list, and a list of only those throws ERR_FEATURE_UNAVAILABLE_ON_PLATFORM.
@@ -54,6 +60,12 @@ BF['tls'] = function () {
     'ffdhe2048 ffdhe3072 ffdhe4096 ffdhe6144 ffdhe8192 x25519mlkem768 x448mlkem1024 secp256r1mlkem768 secp384r1mlkem1024 ' +
     'mlkem512 mlkem768 mlkem1024').split(' ');
   var SUPPORTED_GROUPS = { x25519: 29, 'p-256': 23, prime256v1: 23, secp256r1: 23 };
+  var TLS12_SUITE_NAMES = {
+    'ECDHE-RSA-AES128-GCM-SHA256': 49199, 'ECDHE-RSA-AES256-GCM-SHA384': 49200,
+    'ECDHE-ECDSA-AES128-GCM-SHA256': 49195, 'ECDHE-ECDSA-AES256-GCM-SHA384': 49196
+  };
+  /* Node's DEFAULT_CIPHERS order, restricted to the TLS 1.2 suites this engine implements */
+  var DEFAULT_TLS12_SUITES = [49199, 49195, 49200, 49196];
   /* OpenSSL cipher-string words for TLS 1.2 and below that select at least one cipher (names and aliases) */
   var CIPHER_WORDS = {};
   ('ALL COMPLEMENTOFALL COMPLEMENTOFDEFAULT DEFAULT HIGH MEDIUM FIPS kRSA aRSA RSA kEDH kDHE EDH DHE DH kEECDH kECDHE EECDH ECDHE ECDH ' +
@@ -203,8 +215,8 @@ BF['tls'] = function () {
   /*
    * Node's processCiphers: TLS_ names are TLS 1.3 suites, the rest an OpenSSL cipher list for TLS 1.2 and below.
    * Either part that is present must select something (ERR_SSL_NO_CIPHER_MATCH otherwise). Returns the TLS 1.3
-   * suites to offer, or null for the defaults. A list without TLS_ names makes Node negotiate TLS 1.2, which this
-   * engine lacks, so it keeps its default TLS 1.3 suites then.
+   * suites to offer, or null for the defaults. A list without TLS_ names selects the TLS 1.2 client
+   * path (tls12CipherList); the TLS 1.3 suites returned here are then unused.
    */
   function ciphersOf(value) {
     if (value === undefined || value === null) return null;
@@ -244,6 +256,34 @@ BF['tls'] = function () {
       if (!selects) throw noCipherMatch();
     }
     return ids.length ? ids : null;
+  }
+
+  /*
+   * A cipher list with no TLS_ names selects no TLS 1.3 suites: Node would negotiate TLS 1.2 for
+   * that connection, so the TLS 1.2 client path is the honest answer. Returns the suite ids the
+   * list names (in its order), or the four implemented TLS 1.2 suites when it names none of them;
+   * null means the list is not a TLS 1.2-only list. ciphersOf still validates every word.
+   */
+  function tls12CipherList(value) {
+    if (typeof value !== 'string') return null;
+    var parts = (value === '' ? DEFAULT_CIPHERS : value).split(':');
+    var words = [];
+    var tls13Names = 0;
+    for (var i = 0; i < parts.length; i++) {
+      if (parts[i].length === 0) continue;
+      /* A mixed TLS_/TLS 1.2 list still names 1.2 suites: Node's 'ciphers' does not disable
+         TLS 1.3 suites, so a TLSv1.2 ceiling negotiates 1.2 instead of selecting nothing. */
+      if (parts[i].indexOf('TLS_') === 0) { tls13Names++; continue; }
+      if ('!-+@'.indexOf(parts[i].charAt(0)) < 0) words.push(parts[i]);
+    }
+    if (words.length === 0 && tls13Names > 0) return null;
+    if (words.length === 0) return null;
+    var ids = [];
+    for (var j = 0; j < words.length; j++) {
+      var id = TLS12_SUITE_NAMES[words[j]];
+      if (id && ids.indexOf(id) < 0) ids.push(id);
+    }
+    return ids.length ? ids : DEFAULT_TLS12_SUITES.slice();
   }
 
   function curveFailed() {
@@ -457,17 +497,34 @@ BF['tls'] = function () {
     var groups = groupsOf(opts.ecdhCurve);
     this.groups = groups;
     this.keyShareGroups = groups ? [groups[0]] : null;
+    var tls12List = tls12CipherList(opts.ciphers);
     var minV = parseVersion(opts.minVersion, 'minimum');
     var maxV = parseVersion(opts.maxVersion, 'maximum');
     if (opts.secureProtocol !== undefined) {
       var sp = String(opts.secureProtocol);
       if (/^TLSv1_3/.test(sp)) minV = maxV = 4;
-      else if (/^(TLSv1_2|TLSv1_1|TLSv1|SSLv3)_/.test(sp)) minV = maxV = 3;
+      else if (/^TLSv1_2_/.test(sp)) minV = maxV = 3;
+      else if (/^(TLSv1_1|TLSv1|SSLv3)_/.test(sp)) minV = maxV = 2;
     }
     if (minV !== undefined && maxV !== undefined && minV > maxV) {
       throw tlsErr('ERR_TLS_PROTOCOL_VERSION_CONFLICT', 'TLS protocol version ' + opts.minVersion + ' conflicts with secureProtocol', TypeError);
     }
-    this.noProtocols = maxV !== undefined && maxV < 4;
+    /* Two explicit, disjoint client paths: a TLSv1.2 maximum, or a TLS 1.2-only cipher list.
+       The guest TLS server remains TLS 1.3-only, so any range below TLSv1.3 still has no
+       server-side protocol available. */
+    /* A TLSv1.3 floor wins over a 1.2-only cipher list: Node's 'ciphers' option does not
+       disable TLS 1.3 suites, so minVersion:'TLSv1.3' must never silently downgrade. */
+    var tls12Floor = minV === undefined || minV <= 3;
+    /* A mixed TLS_/TLS 1.2 list with no version ceiling still names a TLS 1.3 suite: Node
+       negotiates 1.3 there, so only an explicit TLSv1.2 ceiling may select the 1.2 path. */
+    var mixedTls13Names = typeof opts.ciphers === 'string' && opts.ciphers.indexOf('TLS_') >= 0 && tls12List !== null;
+    this.tls12 = tls12Floor && (maxV === 3 || (maxV === undefined && tls12List !== null && !mixedTls13Names));
+    this.suites12 = tls12List || DEFAULT_TLS12_SUITES.slice();
+    /* A list of only TLS 1.3 suite names with a TLSv1.2 ceiling selects nothing: Node's answer is
+       ERR_SSL_NO_PROTOCOLS_AVAILABLE, not a silent TLS 1.2 fallback. */
+    var onlyTls13Names = typeof opts.ciphers === 'string' && opts.ciphers.indexOf('TLS_') >= 0 && tls12List === null;
+    this.noProtocols = (onlyTls13Names && maxV === 3) || (maxV !== undefined && maxV < 3);
+    this.serverNoProtocols = maxV !== undefined && maxV < 4;
     this.honorCipherOrder = !!opts.honorCipherOrder;
     this.allowPartialTrustChain = opts.allowPartialTrustChain === true;
     this.anchors = [];
@@ -602,6 +659,7 @@ BF['tls'] = function () {
       this._tlsClosed = false;
       this._tlsPeerDers = null;
       this._tlsCipher = null;
+      this._tlsVersion = 'TLSv1.3';
       this._tlsGroup = null;
       this._tlsTimer = null;
       this._tlsWrapped = null;
@@ -633,6 +691,7 @@ BF['tls'] = function () {
       };
       this._tls = ENGINE.createEngine({
         role: 'client',
+        tls12: ctx.tls12,
         cap: callCap,
         capBytes: typeof host.capBytesOut === 'function' ? callCapBytesResult : undefined,
         serverName: servername && !ENGINE.isIP(servername) ? servername : null,
@@ -641,7 +700,7 @@ BF['tls'] = function () {
         allowPartialTrustChain: ctx.allowPartialTrustChain,
         ALPNProtocols: alpnList(opts.ALPNProtocols),
         contexts: ctx.contexts,
-        suites: ctx.suites,
+        suites: ctx.tls12 ? ctx.suites12 : ctx.suites,
         groups: ctx.groups,
         keyShareGroups: ctx.keyShareGroups,
         sigalgs: ctx.sigalgs
@@ -879,6 +938,7 @@ BF['tls'] = function () {
       var self = this;
       this._tlsDone = true;
       this.secureConnecting = false;
+      this._tlsVersion = ev.version === 'TLSv1.2' ? 'TLSv1.2' : 'TLSv1.3';
       this._tlsCipher = ev.cipherName;
       this._tlsGroup = ev.group;
       this._tlsPeerDers = ev.peerCertificates && ev.peerCertificates.length > 0 ? ev.peerCertificates : null;
@@ -1058,7 +1118,7 @@ BF['tls'] = function () {
       this._tlsServer = server || null;
       this._tlsServerOpts = serverOpts;
       var defer = !!(server && (typeof server._sniCallback === 'function'));
-      if (ctx && ctx.noProtocols) {
+      if (ctx && ctx.serverNoProtocols) {
         var self0 = this;
         queueMicrotask(function () { self0._tlsFail(tlsErr('ERR_SSL_NO_PROTOCOLS_AVAILABLE', 'no protocols available')); });
       }
@@ -1124,14 +1184,14 @@ BF['tls'] = function () {
     }
 
     getProtocol() {
-      if (this._tlsDone && !this._dead) return 'TLSv1.3';
+      if (this._tlsDone && !this._dead) return this._tlsVersion || 'TLSv1.3';
       if (this._dead) return null;
       return 'unknown';
     }
 
     getCipher() {
       if (!this._tlsDone) return null;
-      return { name: this._tlsCipher, standardName: this._tlsCipher, version: 'TLSv1.3' };
+      return { name: this._tlsCipher, standardName: this._tlsCipher, version: this._tlsVersion || 'TLSv1.3' };
     }
 
     getEphemeralKeyInfo() {
@@ -1367,7 +1427,9 @@ BF['tls'] = function () {
     createSecureContext: createSecureContext,
     checkServerIdentity: checkServerIdentity,
     getCiphers: function () {
-      return ['tls_aes_128_gcm_sha256', 'tls_aes_256_gcm_sha384', 'tls_chacha20_poly1305_sha256'];
+      return ['tls_aes_128_gcm_sha256', 'tls_aes_256_gcm_sha384', 'tls_chacha20_poly1305_sha256',
+        'ecdhe-rsa-aes128-gcm-sha256', 'ecdhe-rsa-aes256-gcm-sha384',
+        'ecdhe-ecdsa-aes128-gcm-sha256', 'ecdhe-ecdsa-aes256-gcm-sha384'];
     },
     get rootCertificates() {
       return rootCertificates();

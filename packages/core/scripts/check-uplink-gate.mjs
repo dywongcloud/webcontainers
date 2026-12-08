@@ -27,6 +27,10 @@ const SUITES = [
     { name: 'check-gateway-fixes', cwd: gateway, script: 'scripts/check-gateway-fixes.mts', floor: 34, env: {} },
     /* A shared name lookup may never carry one session's AbortSignal to another session's callers. */
     { name: 'check-gateway-lookup-disjoint', cwd: gateway, script: 'scripts/check-gateway-lookup-disjoint.mts', floor: 8, env: {} },
+    /* QUIC v1 / HTTP/3 in-container loopback reachability; no browser or external UDP. */
+    { name: 'check-quic-present', cwd: root, script: 'scripts/check-quic-present.mts', floor: 12, env: {} },
+    /* Opt-in TLS 1.2 client subset against a local TLSv1.2-pinned server; default stays TLS 1.3. */
+    { name: 'check-tls12-handshake', cwd: root, script: 'scripts/check-tls12-handshake.mts', floor: 20, env: {} },
     /* The streaming FETCH/FETCH_HEAD wire path: gateway frame half, then the core uplink client half. */
     { name: 'check-gateway-fetch-stream', cwd: gateway, script: 'scripts/check-gateway-fetch-stream.mts', floor: 37, env: {} },
     { name: 'check-uplink-fetch', cwd: root, script: 'scripts/check-uplink-fetch.mts', floor: 21, env: {} },
@@ -64,6 +68,7 @@ const generated = [
     { name: 'uplink-protocol', cwd: root, command: 'node', args: ['scripts/build-uplink-protocol.mjs', '--check'] },
     { name: 'ca-roots', cwd: root, command: 'node', args: ['scripts/build-ca-roots.mjs', '--check'] },
     { name: 'aead-wasm', cwd: root, command: 'node', args: ['scripts/build-aead-wasm.mjs', '--check'] },
+    { name: 'quic-guest', cwd: root, command: 'node', args: ['scripts/build-quic-guest.mjs', '--check'] },
 ];
 
 function run(entry) {

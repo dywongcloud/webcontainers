@@ -23,7 +23,13 @@
  *     KeyUpdate; quic_transport_parameters (57) is carried both ways and is mandatory; ALPN is
  *     mandatory (no_application_protocol otherwise). 'secrets' events give per-level traffic secrets.
  *
- * Scope: TLS 1.3 only; TLS_AES_128_GCM_SHA256, TLS_AES_256_GCM_SHA384, TLS_CHACHA20_POLY1305_SHA256;
+ * Scope: TLS 1.3 (client and server) plus a bounded CLIENT-side TLS 1.2 subset, entered only with
+ * the explicit tls12 engine option: ECDHE_RSA/ECDHE_ECDSA with AES-128/256-GCM (0xc02f, 0xc030,
+ * 0xc02b, 0xc02c), X25519/P-256, RSA PKCS#1 v1.5 SHA256 and ECDSA P-256 ServerKeyExchange
+ * signatures, RFC 5246 PRF, explicit-IV AEAD records, CCS and Finished. See the comment at the
+ * TLS 1.2 client section for the exclusions (no resumption, renegotiation, client certificates,
+ * CBC/ChaCha20, DHE, TLS 1.0/1.1 or a TLS 1.2 server). TLS 1.3: TLS_AES_128_GCM_SHA256,
+ * TLS_AES_256_GCM_SHA384, TLS_CHACHA20_POLY1305_SHA256;
  * X25519 and secp256r1 key shares; CertificateVerify with ECDSA P-256/P-384, RSA-PSS (rsae and pss);
  * certificate signatures RSA PKCS#1 v1.5, RSA-PSS and ECDSA. No PSK, resumption or 0-RTT.
  *
@@ -467,6 +473,27 @@ function expandLabel(c, alg, secret, label, context, len) {
 
 function deriveSecret(c, alg, secret, label, transcriptHash) {
   return expandLabel(c, alg, secret, label, transcriptHash, HASH_LEN[alg]);
+}
+
+/* RFC 5246 section 5 PRF: P_hash over label||seed, with A(i)=HMAC(secret,A(i-1)). */
+function tls12Prf(c, alg, secret, label, seed, len) {
+  var s = cat(latin1Bytes(label), seed);
+  var blocks = [];
+  var a = s;
+  var total = 0;
+  while (total < len) {
+    a = c.hmac(alg, secret, a);
+    var block = c.hmac(alg, secret, cat(a, s));
+    blocks.push(block);
+    total += block.length;
+  }
+  return catList(blocks).slice(0, len);
+}
+
+/* The 8-byte TLS 1.2 record sequence number, big endian (hi then lo). */
+function seqBytes(state) {
+  return [(state.hi >>> 24) & 255, (state.hi >>> 16) & 255, (state.hi >>> 8) & 255, state.hi & 255,
+    (state.lo >>> 24) & 255, (state.lo >>> 16) & 255, (state.lo >>> 8) & 255, state.lo & 255];
 }
 
 /* ---------- DER reader ---------- */
@@ -1593,7 +1620,8 @@ var MAX_PLAIN = 16384;
 
 var HT = {
   client_hello: 1, server_hello: 2, new_session_ticket: 4, end_of_early_data: 5, encrypted_extensions: 8,
-  certificate: 11, certificate_request: 13, certificate_verify: 15, finished: 20, key_update: 24, message_hash: 254
+  certificate: 11, server_key_exchange: 12, certificate_request: 13, server_hello_done: 14,
+  client_key_exchange: 16, certificate_verify: 15, finished: 20, key_update: 24, message_hash: 254
 };
 
 var EXT = {
@@ -1615,6 +1643,23 @@ var SUITES = {
 /* OpenSSL's default TLS 1.3 ciphersuites order */
 var DEFAULT_SUITES = [4866, 4867, 4865];
 var DEFAULT_GROUPS = [GROUP_X25519, GROUP_P256];
+
+/* The client-side TLS 1.2 subset (RFC 5246, 5288, 5289, 4492): ECDHE with AES-GCM. These suites
+   are offered only when the engine is started with tls12:true, so the TLS 1.3 ClientHello remains
+   byte-identical. Exclusions: no session resumption, tickets, renegotiation, client certificates,
+   CBC/ChaCha20/CCM suites, DHE, static RSA, TLS 1.0/1.1 or a TLS 1.2 server. */
+var TLS12_SUITES = {
+  49199: { id: 49199, name: 'ECDHE-RSA-AES128-GCM-SHA256', alg: 'sha256', keyLen: 16, aead: 'aes-128-gcm', auth: 'rsa' },
+  49200: { id: 49200, name: 'ECDHE-RSA-AES256-GCM-SHA384', alg: 'sha384', keyLen: 32, aead: 'aes-256-gcm', auth: 'rsa' },
+  49195: { id: 49195, name: 'ECDHE-ECDSA-AES128-GCM-SHA256', alg: 'sha256', keyLen: 16, aead: 'aes-128-gcm', auth: 'ecdsa' },
+  49196: { id: 49196, name: 'ECDHE-ECDSA-AES256-GCM-SHA384', alg: 'sha384', keyLen: 32, aead: 'aes-256-gcm', auth: 'ecdsa' }
+};
+var DEFAULT_TLS12_SUITES = [49199, 49195, 49200, 49196];
+/* TLS 1.2 signature_algorithms values: sha256+rsa (PKCS#1 v1.5) and sha256+ecdsa (P-256). */
+var TLS12_SIGALGS = [0x0403, 0x0401];
+var EXT_EC_POINT_FORMATS = 11;
+var EXT_EXTENDED_MASTER_SECRET = 23;
+var EXT_RENEGOTIATION_INFO = 0xff01;
 
 /* Every signature scheme this engine can check, in the order it offers them */
 var SIG_SCHEMES = {
@@ -1818,7 +1863,14 @@ function Engine(o) {
   this.alpnList = Array.isArray(o.ALPNProtocols) ? o.ALPNProtocols.slice() : [];
   this.alpnCallback = typeof o.alpnCallback === 'function' ? o.alpnCallback : null;
   this.quicParams = o.quicTransportParameters ? Uint8Array.from(o.quicTransportParameters) : null;
-  this.suites = Array.isArray(o.suites) && o.suites.length ? o.suites.slice() : DEFAULT_SUITES.slice();
+  /* The TLS 1.2 subset is client-only: QUIC is TLS 1.3-only (RFC 9001), and the guest TLS server
+     stays TLS 1.3-only. tls12 is an explicit engine option, never inferred from the cipher list. */
+  this.tls12 = o.tls12 === true && !this.quic && this.role === 'client';
+  this.suites = this.tls12
+    ? (Array.isArray(o.suites) && o.suites.length
+      ? o.suites.filter(function (v) { return !!TLS12_SUITES[v]; }).slice()
+      : DEFAULT_TLS12_SUITES.slice())
+    : (Array.isArray(o.suites) && o.suites.length ? o.suites.slice() : DEFAULT_SUITES.slice());
   this.groups = Array.isArray(o.groups) && o.groups.length ? o.groups.slice() : DEFAULT_GROUPS.slice();
   this.keyShareGroups = Array.isArray(o.keyShareGroups) && o.keyShareGroups.length ? o.keyShareGroups.slice() : this.groups.slice();
   this.honorCipherOrder = o.honorCipherOrder === true;
@@ -1845,6 +1897,9 @@ function Engine(o) {
   this.hrrRandom = this.c.digest('sha256', latin1Bytes('HelloRetryRequest'));
   this.state = this.role === 'client' ? 'C_START' : 'S_START';
   this.suite = null;
+  this.masterSecret = null;
+  this.t12Keys = null;
+  this.protocolVersion = this.tls12 ? 'TLSv1.2' : 'TLSv1.3';
   this.tx = [];
   this.hsIn = new Uint8Array(0);
   this.qin = { initial: new Uint8Array(0), handshake: new Uint8Array(0), '1-rtt': new Uint8Array(0) };
@@ -1988,6 +2043,11 @@ Engine.prototype.exportKeyingMaterial = function (label, context, length) {
   var alg = this.suite.alg;
   var c = this.c;
   var labelBytes = typeof label === 'string' ? latin1Bytes(label) : Uint8Array.from(label);
+  if (this.tls12) {
+    /* RFC 5705: PRF(master_secret, label, client_random||server_random||context). */
+    return this._tls12Prf(latin1Of(labelBytes), cat(this.clientRandom, this.serverRandom,
+      context ? Uint8Array.from(context) : new Uint8Array(0)), length);
+  }
   var secret = expandLabel(c, alg, this.expMasterSecret, latin1Of(labelBytes), c.digest(alg, new Uint8Array(0)), HASH_LEN[alg]);
   return expandLabel(c, alg, secret, 'exporter', c.digest(alg, context ? Uint8Array.from(context) : new Uint8Array(0)), length);
 };
@@ -1995,6 +2055,10 @@ Engine.prototype.exportKeyingMaterial = function (label, context, length) {
 /* ---------- records (TLS mode) ---------- */
 
 Engine.prototype._writeRecord = function (type, body, legacyVersion) {
+  if (this.tls12 && this.wr) {
+    this._write12Record(type, body);
+    return;
+  }
   if (!this.wr) {
     this.outList.push(cat([type, legacyVersion >> 8, legacyVersion & 255], u16(body.length), body));
     return;
@@ -2129,6 +2193,7 @@ Engine.prototype._deferFailure = function (snap) {
 
 /* One record from recvBuf: false when it is not complete yet */
 Engine.prototype._receiveRecord = function () {
+  if (this.tls12) return this._receive12Record();
   var b = this.recvBuf;
   if (this.firstRecord && this.role === 'server' && b.length >= 4) {
     var head4 = latin1Of(b, 0, 4);
@@ -2302,6 +2367,18 @@ Engine.prototype._onMessage = function (type, body, raw, level) {
     case 'C_WAIT_FIN':
       if (type === HT.finished) return this._cFinished(body, raw);
       break;
+    case 'C12_WAIT_CERT':
+      if (type === HT.certificate) return this._c12Certificate(body, raw);
+      break;
+    case 'C12_WAIT_SKE':
+      if (type === HT.server_key_exchange) return this._c12ServerKeyExchange(body, raw);
+      break;
+    case 'C12_WAIT_SHD':
+      if (type === HT.server_hello_done) return this._c12ServerHelloDone(body, raw);
+      break;
+    case 'C12_WAIT_FIN':
+      if (type === HT.finished) return this._c12Finished(body, raw);
+      break;
     case 'CONNECTED':
       if (type === HT.new_session_ticket && this.role === 'client') return this._cTicket(body);
       if (type === HT.key_update && !this.quic) return this._onKeyUpdate(body);
@@ -2353,7 +2430,11 @@ Engine.prototype._clientHello = function (retry) {
   for (var i = 0; i < this.suites.length; i++) suiteBytes.push((this.suites[i] >> 8) & 255, this.suites[i] & 255);
   var groupBytes = [];
   for (var g = 0; g < this.groups.length; g++) groupBytes.push((this.groups[g] >> 8) & 255, this.groups[g] & 255);
-  var sigs = h.sigAlgs || this.sigalgs || DEFAULT_SIGALGS;
+  var sigs = this.tls12 ? TLS12_SIGALGS.slice() : (h.sigAlgs || this.sigalgs || DEFAULT_SIGALGS);
+  if (this.tls12 && this.sigalgs) {
+    sigs = this.sigalgs.filter(function (v) { return TLS12_SIGALGS.indexOf(v) >= 0; });
+    if (sigs.length === 0) throw sslErr(40, 'no suitable signature algorithm');
+  }
   var sigBytes = [];
   for (var k = 0; k < sigs.length; k++) sigBytes.push((sigs[k] >> 8) & 255, sigs[k] & 255);
   this.offeredSigAlgs = sigs.slice();
@@ -2373,10 +2454,15 @@ Engine.prototype._clientHello = function (retry) {
     var pl = catList(protos);
     exts.push({ t: EXT.alpn, b: ext(EXT.alpn, cat(u16(pl.length), pl)) });
   }
-  exts.push({ t: EXT.supported_versions, b: ext(EXT.supported_versions, [2, 3, 4]) });
-  exts.push({ t: EXT.psk_key_exchange_modes, b: ext(EXT.psk_key_exchange_modes, [1, 1]) });
-  var shares = catList(shareEntries);
-  exts.push({ t: EXT.key_share, b: ext(EXT.key_share, cat(u16(shares.length), shares)) });
+  if (this.tls12) {
+    /* RFC 4492: the only EC point format this engine reads is uncompressed. */
+    exts.push({ t: EXT_EC_POINT_FORMATS, b: ext(EXT_EC_POINT_FORMATS, [1, 0]) });
+  } else {
+    exts.push({ t: EXT.supported_versions, b: ext(EXT.supported_versions, [2, 3, 4]) });
+    exts.push({ t: EXT.psk_key_exchange_modes, b: ext(EXT.psk_key_exchange_modes, [1, 1]) });
+    var shares = catList(shareEntries);
+    exts.push({ t: EXT.key_share, b: ext(EXT.key_share, cat(u16(shares.length), shares)) });
+  }
   if (this.quicParams) exts.push({ t: EXT.quic_transport_parameters, b: ext(EXT.quic_transport_parameters, this.quicParams) });
   if (retry && this.cookie) exts.push({ t: EXT.cookie, b: ext(EXT.cookie, this.cookie) });
   var extra = (h.extra || []).concat(retry && h.retryExtra ? h.retryExtra : []);
@@ -2392,12 +2478,15 @@ Engine.prototype._clientHello = function (retry) {
   }
   this.offeredExts = {};
   for (var oe = 0; oe < exts.length; oe++) this.offeredExts[exts[oe].t] = true;
-  var ordered = orderExts(exts, h.order || [EXT.server_name, EXT.supported_groups, EXT.signature_algorithms,
-    EXT.alpn, EXT.supported_versions, EXT.psk_key_exchange_modes, EXT.key_share, EXT.quic_transport_parameters, EXT.cookie]);
+  var defaultOrder = [EXT.server_name, EXT.supported_groups, EXT.signature_algorithms, EXT.alpn];
+  if (this.tls12) defaultOrder.push(EXT_EC_POINT_FORMATS);
+  else defaultOrder.push(EXT.supported_versions, EXT.psk_key_exchange_modes, EXT.key_share);
+  defaultOrder.push(EXT.quic_transport_parameters, EXT.cookie);
+  var ordered = orderExts(exts, h.order || defaultOrder);
   var extBytes = catList(ordered);
   var body = cat([3, 3], this.clientRandom, [this.clientSessionId.length], this.clientSessionId,
     u16(suiteBytes.length), suiteBytes, [1, 0], u16(extBytes.length), extBytes);
-  this._send(HT.client_hello, body, 'initial', retry ? 0x0303 : 0x0301);
+  this._send(HT.client_hello, body, 'initial', this.tls12 ? 0x0303 : (retry ? 0x0303 : 0x0301));
 };
 
 /* ---------- client: ServerHello, HelloRetryRequest ---------- */
@@ -2412,6 +2501,12 @@ Engine.prototype._cServerHello = function (body, raw) {
   var exts = r.atEnd() ? { map: {}, order: [] } : readExtensions(r);
   r.finish();
   var sv = exts.map[EXT.supported_versions];
+  /* A TLS 1.2 ServerHello has no supported_versions extension; the legacy version is 0x0303 and
+     the selected suite is one of the four offered on the tls12 path. Every other shape keeps the
+     TLS 1.3 checks below unchanged. */
+  if (!sv && this.tls12 && legacy === 0x0303 && TLS12_SUITES[suiteId] && this.suites.indexOf(suiteId) >= 0) {
+    return this._c12ServerHello(body, raw, sid, suiteId, compression, exts, random);
+  }
   if (!sv) throw sslErr(70, 'unsupported protocol');
   if (sv.length !== 2 || ((sv[0] << 8) | sv[1]) !== 0x0304) throw sslErr(47, 'bad protocol version number');
   if (legacy !== 0x0303) throw sslErr(70, 'unsupported protocol');
@@ -2642,6 +2737,205 @@ Engine.prototype._cFinished = function (body, raw) {
   this._finishHandshake(this._peerVerdict('server'));
 };
 
+/* ---------- client: the TLS 1.2 subset ----------
+
+   Client-side only, with the four ECDHE AES-GCM suites of TLS12_SUITES, X25519 and P-256 ECDHE,
+   RSA PKCS#1 v1.5 SHA256 and ECDSA P-256 ServerKeyExchange signatures, the existing X.509 chain
+   and hostname verification, the RFC 5246 PRF for the master secret/key_block/Finished, AEAD
+   records with an explicit 8-byte nonce and per-direction sequence numbers, CCS, Finished both
+   ways, application data and close_notify. NOT implemented: session resumption, tickets,
+   renegotiation, client certificates, CBC/ChaCha20/CCM suites, DHE, TLS 1.0/1.1 and a TLS 1.2
+   server. QUIC is TLS 1.3-only and never reaches this code. */
+
+Engine.prototype._tls12Prf = function (label, seed, len) {
+  return tls12Prf(this.c, this.suite.alg, this.masterSecret, label, seed, len);
+};
+
+Engine.prototype._tls12VerifyData = function (label) {
+  return this._tls12Prf(label, this._transcriptHash(), 12);
+};
+
+/* key_block = PRF(master, "key expansion", server_random||client_random): two write keys, then
+   the two 4-byte AEAD salts. AEAD suites have no separate MAC key (RFC 5288 section 3). */
+Engine.prototype._deriveTls12Keys = function () {
+  var len = this.suite.keyLen;
+  var block = this._tls12Prf('key expansion', cat(this.serverRandom, this.clientRandom), 2 * len + 8);
+  this.t12Keys = {
+    client: { key: block.slice(0, len), iv: block.slice(2 * len, 2 * len + 4) },
+    server: { key: block.slice(len, 2 * len), iv: block.slice(2 * len + 4, 2 * len + 8) }
+  };
+  this._emitSecrets('tls12', this.masterSecret, this.masterSecret);
+};
+
+Engine.prototype._keyState12 = function (which) {
+  var pair = this.t12Keys[which];
+  return { alg: this.suite.aead, key: pair.key, iv: pair.iv, hi: 0, lo: 0 };
+};
+
+/* An encrypted TLS 1.2 record: explicit nonce prefix, ciphertext||tag, AAD of the 8-byte
+   sequence, type, 0x0303 and the PLAINTEXT length (RFC 5288 section 3). */
+Engine.prototype._write12Record = function (type, body) {
+  var st = this.wr;
+  var seq = seqBytes(st);
+  /* Alerts arrive here as plain arrays; the binary AEAD channel takes a Uint8Array. */
+  var plain = cat(body);
+  var aad = cat(seq, [type, 3, 3, (plain.length >> 8) & 255, plain.length & 255]);
+  var ct = this.c.aeadSeal(st.alg, st.key, cat(st.iv, seq), aad, plain);
+  bumpSeq(st);
+  var payload = cat(seq, ct);
+  this.outList.push(cat([type, 3, 3, (payload.length >> 8) & 255, payload.length & 255], payload));
+};
+
+Engine.prototype._receive12Record = function () {
+  var b = this.recvBuf;
+  if (b[1] !== 3 || b[2] !== 3) throw sslErr(70, 'wrong version number');
+  var len = (b[3] << 8) | b[4];
+  if (len > MAX_PLAIN + 320) throw sslErr(22, 'packet length too long');
+  if (b.length < 5 + len) return false;
+  var type = b[0];
+  var body = b.slice(5, 5 + len);
+  this.recvBuf = b.slice(5 + len);
+  this.firstRecord = false;
+  this._record12(type, body);
+  return true;
+};
+
+Engine.prototype._record12 = function (type, body) {
+  if (this.peerClosed) return;
+  if (type === CT_CCS) {
+    if (body.length !== 1 || body[0] !== 1) throw sslErr(10, 'unexpected message');
+    if (this.state !== 'C12_WAIT_FIN' || this.rd) throw sslErr(10, 'unexpected message');
+    this.rd = this._keyState12('server');
+    return;
+  }
+  if (!this.rd) {
+    if (type !== CT_HANDSHAKE && type !== CT_ALERT) throw sslErr(10, 'unexpected message');
+    if (body.length > MAX_PLAIN) throw sslErr(22, 'data length too long');
+    if (type === CT_HANDSHAKE && body.length === 0) throw sslErr(10, 'unexpected message');
+    this._content(type, body);
+    return;
+  }
+  if (type !== CT_HANDSHAKE && type !== CT_ALERT && type !== CT_APPDATA) throw sslErr(10, 'bad record type');
+  if (body.length < 8 + 16) throw sslErr(20, 'decryption failed or bad record mac');
+  var st = this.rd;
+  var seq = seqBytes(st);
+  var explicit = body.slice(0, 8);
+  var plainLen = body.length - 8 - 16;
+  var aad = cat(seq, [type, 3, 3, (plainLen >> 8) & 255, plainLen & 255]);
+  var inner;
+  try {
+    inner = this.c.aeadOpen(st.alg, st.key, cat(st.iv, explicit), aad, body.slice(8));
+  } catch (failure) {
+    throw sslErr(20, 'decryption failed or bad record mac');
+  }
+  bumpSeq(st);
+  if (inner.length > MAX_PLAIN) throw sslErr(22, 'data length too long');
+  if (type === CT_HANDSHAKE && inner.length === 0) throw sslErr(10, 'unexpected message');
+  this._content(type, inner);
+};
+
+Engine.prototype._c12ServerHello = function (body, raw, sid, suiteId, compression, exts, random) {
+  if (compression !== 0) throw sslErr(47, 'invalid compression algorithm');
+  if (sid.length > 32) throw sslErr(50, 'length mismatch');
+  for (var i = 0; i < exts.order.length; i++) {
+    var t = exts.order[i];
+    /* extended_master_secret changes the master secret derivation (RFC 7627): it is not offered
+       and a server that sends it anyway is refused rather than silently mis-negotiated. */
+    if (t === EXT_EXTENDED_MASTER_SECRET || t === EXT.key_share || t === EXT.supported_versions ||
+      t === EXT.psk_key_exchange_modes || t === EXT.pre_shared_key) throw sslErr(47, 'bad extension');
+    /* ec_point_formats, encrypt_then_mac and renegotiation_info are inert for this AEAD subset;
+       a session_ticket is refused because resumption and tickets are not implemented. */
+    if (t !== EXT_EC_POINT_FORMATS && t !== EXT.alpn && t !== EXT.server_name &&
+      t !== 22 && t !== EXT_RENEGOTIATION_INFO) throw sslErr(110, 'unsolicited extension');
+    if ((t === EXT.alpn || t === EXT.server_name) && !this.offeredExts[t]) throw sslErr(110, 'unsolicited extension');
+  }
+  var alpnExt = exts.map[EXT.alpn];
+  if (alpnExt) {
+    var names = parseAlpnList(alpnExt);
+    if (names.length !== 1 || this.alpnList.indexOf(names[0]) < 0) throw sslErr(47, 'bad extension');
+    this.alpn = names[0];
+  }
+  this.suite = TLS12_SUITES[suiteId];
+  this.serverRandom = random;
+  this.tx.push(raw);
+  this.state = 'C12_WAIT_CERT';
+};
+
+/* TLS 1.2 Certificate: a vec24 list of vec24 DER certificates, no context and no extensions. */
+Engine.prototype._c12Certificate = function (body, raw) {
+  var r = new Reader(body);
+  var list = new Reader(r.vec24());
+  r.finish();
+  var ders = [];
+  while (!list.atEnd()) {
+    var der = list.vec24();
+    if (der.length === 0) throw decodeErr();
+    ders.push(der);
+  }
+  if (ders.length === 0) throw sslErr(50, 'length mismatch');
+  this.peerCertDers = ders;
+  this.peerCerts = parseCertList(ders);
+  this.tx.push(raw);
+  this.state = 'C12_WAIT_SKE';
+};
+
+/* ServerKeyExchange's signature covers client_random||server_random||the ECDHE parameters. */
+Engine.prototype._c12ServerKeyExchange = function (body, raw) {
+  var r = new Reader(body);
+  var curveType = r.u8();
+  var group = r.u16();
+  var peerKey = r.vec8();
+  var paramsLength = r.p;
+  var scheme = r.u16();
+  var sig = r.vec16();
+  r.finish();
+  if (curveType !== 3 || (group !== GROUP_X25519 && group !== GROUP_P256)) throw sslErr(47, 'bad key share');
+  if (this.groups.indexOf(group) < 0 || !this.kx[group]) throw sslErr(47, 'bad key share');
+  if (peerKey.length !== (group === GROUP_X25519 ? 32 : 65) ||
+    (group === GROUP_P256 && peerKey[0] !== 4)) throw sslErr(47, 'bad key share');
+  var s = SIG_SCHEMES[scheme];
+  if (!s || TLS12_SIGALGS.indexOf(scheme) < 0 || this.offeredSigAlgs.indexOf(scheme) < 0 ||
+    this.suite.auth !== (s.kind === 'ecdsa' ? 'ecdsa' : 'rsa')) throw sslErr(47, 'wrong signature type');
+  var key = this.peerCerts[0].spki;
+  if (s.kind === 'ecdsa' ? (key.type !== 'ec' || key.curve !== s.curve) : key.type !== s.key) {
+    throw sslErr(47, 'wrong signature type');
+  }
+  var signed = cat(this.clientRandom, this.serverRandom, body.slice(0, paramsLength));
+  var ok = s.kind === 'ecdsa'
+    ? this.c.ecdsaVerify(s.curve, key.point, this.c.digest(s.hash, signed), sig)
+    : this.c.rsaVerify(s.scheme, key.key, signed, sig);
+  if (!ok) throw sslErr(51, 'provider signature failure', 'digital envelope routines');
+  var premaster = this._sharedSecret(group, this.kx[group].priv, peerKey);
+  this.group = group;
+  this.masterSecret = tls12Prf(this.c, this.suite.alg, premaster, 'master secret',
+    cat(this.clientRandom, this.serverRandom), 48);
+  this._deriveTls12Keys();
+  this.tx.push(raw);
+  this.state = 'C12_WAIT_SHD';
+};
+
+/* Last server message: send ClientKeyExchange, CCS and our Finished (encrypted). */
+Engine.prototype._c12ServerHelloDone = function (body, raw) {
+  var r = new Reader(body);
+  r.finish();
+  this.tx.push(raw);
+  var point = this.kx[this.group].pub;
+  this._send(HT.client_key_exchange, cat([point.length], point), null, 0x0303);
+  this._writeRecord(CT_CCS, [1], 0x0303);
+  this.wr = this._keyState12('client');
+  this.verifyData = this._tls12VerifyData('client finished');
+  this._send(HT.finished, this.verifyData, null, 0x0303);
+  this.state = 'C12_WAIT_FIN';
+};
+
+Engine.prototype._c12Finished = function (body, raw) {
+  if (body.length !== 12) throw sslErr(50, 'length mismatch');
+  if (!eqBytes(this._tls12VerifyData('server finished'), body)) throw sslErr(51, 'digest check failed');
+  this.peerVerifyData = body.slice();
+  this.tx.push(raw);
+  this._finishHandshake(this._peerVerdict('server'));
+};
+
 /* The certificate verdict after a handshake: chain against the anchors, then the identity check */
 Engine.prototype._peerVerdict = function (purpose) {
   if (!this.peerCerts || this.peerCerts.length === 0) {
@@ -2660,7 +2954,7 @@ Engine.prototype._peerVerdict = function (purpose) {
 };
 
 Engine.prototype._finishHandshake = function (verdict) {
-  this.resMaster = deriveSecret(this.c, this.suite.alg, this.masterSecret, 'res master', this._transcriptHash());
+  if (!this.tls12) this.resMaster = deriveSecret(this.c, this.suite.alg, this.masterSecret, 'res master', this._transcriptHash());
   this.connected = true;
   this.cipherName = this.suite.name;
   this.state = 'CONNECTED';
@@ -2672,7 +2966,8 @@ Engine.prototype._finishHandshake = function (verdict) {
     peerVerify: verdict,
     peerCertificates: this.peerCertDers || [],
     peerServerName: this.peerServerName,
-    peerQuicTransportParameters: this.peerQuicTransportParameters
+    peerQuicTransportParameters: this.peerQuicTransportParameters,
+    version: this.protocolVersion
   });
 };
 
@@ -3010,6 +3305,7 @@ Engine.prototype.closeNotify = function () {
 /* NSS key log lines for the secrets derived so far (Node's 'keylog' event) */
 Engine.prototype.keylogLines = function (level) {
   var cr = hexLower(this.clientRandom || new Uint8Array(32));
+  if (level === 'tls12') return ['CLIENT_RANDOM ' + cr + ' ' + hexLower(this.masterSecret) + '\n'];
   var s = this.secrets[level];
   if (!s) return [];
   if (level === 'handshake') {
@@ -3077,6 +3373,8 @@ return {
     return expandLabel(makeCrypto(cap), hash, Uint8Array.from(secret), label, Uint8Array.from(context || []), length);
   },
   SUITES: SUITES,
+  TLS12_SUITES: TLS12_SUITES,
+  DEFAULT_TLS12_SUITES: DEFAULT_TLS12_SUITES.slice(),
   GROUPS: { X25519: GROUP_X25519, P256: GROUP_P256 },
   GROUP_NAMES: GROUP_NAMES,
   GROUP_BITS: GROUP_BITS,

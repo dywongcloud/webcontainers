@@ -284,7 +284,10 @@ function createServer(options: ServerOptions, onSession?: (session: QuicConnecti
  */
 function connect(options: ClientOptions): QuicConnection & { endpoint: QuicEndpoint; localPort: number } {
     const opts = optionsObject(options, 'options') as unknown as ClientOptions;
-    const host = stringOf(opts.host, 'options.host') ?? '127.0.0.1';
+    const namedHost = stringOf(opts.host, 'options.host') ?? '127.0.0.1';
+    /* 'localhost' resolves to ::1 in this guest (as in host Node 24.15), but a udp4 socket
+       cannot send there. Keep the name for SNI/identity and dial its IPv4 loopback instead. */
+    const host = namedHost === 'localhost' ? '127.0.0.1' : namedHost;
     const port = portOf(opts.port, false, 'options.port');
     const localAddress = stringOf(opts.localAddress, 'options.localAddress');
     const localPort = opts.localPort === undefined || opts.localPort === null ? undefined : portOf(opts.localPort, true, 'options.localPort');
@@ -295,7 +298,7 @@ function connect(options: ClientOptions): QuicConnection & { endpoint: QuicEndpo
     const socket = dgram.createSocket(host.indexOf(':') >= 0 ? 'udp6' : 'udp4');
     socket.bind(localPort ?? 0, localAddress ?? (host.indexOf(':') >= 0 ? '::1' : '127.0.0.1'));
     const endpoint = new QuicEndpoint({ platform, socket: adaptSocket(socket), trace, wrapBytes: asBuffer });
-    const servername = stringOf(opts.servername, 'options.servername') ?? (/^[0-9.]+$/.test(host) || host.indexOf(':') >= 0 ? undefined : host);
+    const servername = stringOf(opts.servername, 'options.servername') ?? (/^[0-9.]+$/.test(namedHost) || namedHost.indexOf(':') >= 0 ? undefined : namedHost);
     const contexts = opts.key !== undefined && opts.cert !== undefined ? [{ certificates: OWC_TLS13.loadPem(opts.cert).certs, privateKey: OWC_TLS13.loadPem(opts.key).key }] : undefined;
     const tls: TlsSettings = {
         ALPNProtocols: alpn ?? ['h3'],
