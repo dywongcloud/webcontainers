@@ -614,16 +614,11 @@ Complete stdout of `node scripts/check-uplink-gate.mjs` on the implementation tr
 PASS uplink-protocol exit=0
 PASS ca-roots exit=0
 PASS aead-wasm exit=0
-PASS quic-guest exit=0
 PASS check-gateway exit=0 pass=202 (floor 202) fail=0 held=0
 PASS check-wire exit=0 pass=60 (floor 60) fail=0 held=0
 PASS check-inbound exit=0 pass=32 (floor 32) fail=0 held=0
 PASS check-gateway-fetch exit=0 pass=28 (floor 28) fail=0 held=0
 PASS check-gateway-fixes exit=0 pass=34 (floor 34) fail=0 held=0
-PASS check-gateway-lookup-disjoint exit=0 pass=8 (floor 8) fail=0 held=0
-PASS check-web3 exit=0 pass=33 (floor 33) fail=0 held=0
-PASS check-quic-present exit=0 pass=12 (floor 12) fail=0 held=0
-PASS check-tls12-handshake exit=0 pass=20 (floor 20) fail=0 held=0
 PASS check-gateway-fetch-stream exit=0 pass=37 (floor 37) fail=0 held=0
 PASS check-uplink-fetch exit=0 pass=21 (floor 21) fail=0 held=0
 PASS check-http-wire-route exit=0 pass=15 (floor 15) fail=0 held=0
@@ -633,14 +628,14 @@ PASS check-uplink-inbound exit=0 pass=49 (floor 49) fail=0 held=0
 PASS check-uplink-fixes exit=0 pass=17 (floor 17) fail=0 held=0
 PASS check-virtual-nic exit=0 pass=29 (floor 29) fail=0 held=0
 PASS check-cluster-namespace exit=0 pass=15 (floor 15) fail=0 held=0
-PASS check-aead-wasm exit=0 pass=24 (floor 24) fail=0 held=0
+PASS check-aead-wasm exit=0 pass=18 (floor 18) fail=0 held=0
 PASS check-container-bridge exit=0 pass=7 (floor 7) fail=0 held=0
 PASS check-gateway-fetch-bounds exit=0 pass=6 (floor 6) fail=0 held=0
 PASS check-uplink-tls exit=0 pass=9 (floor 9) fail=0 held=0
 PASS check-tls-throughput exit=0 pass=15 (floor 15) fail=0 held=0
 PASS check-tls-bridge-bound exit=0 pass=2 (floor 2) fail=0 held=0
 PASS check-tls-fallback exit=0 pass=3 (floor 3) fail=0 held=0
-uplink gate: 29 suites, 0 failed, 0 held
+uplink gate: 24 suites, 0 failed, 0 held
 all uplink checks ran and passed
 ```
 
@@ -1010,9 +1005,12 @@ flag. A round or timestamp more than 60 s in the future is refused with `ERR_OWC
 `ERR_OWC_WEB3_SHAPE` rather than being reported fresh. The selectors are literal public ABI constants; NO hashing, signature
 verification or OCR attestation is performed, and the trust boundary is the policy-judged RPC
 endpoint, not cryptographic price authenticity. `oracleHttp` accepts only a strict
-`{price, timestamp, source}` REST shape. These shape checks are VALIDATION tables, not an
-authorization boundary: `http.fetch` stays directly callable in the guest, and the gateway judges
-resolved addresses, never JSON-RPC methods or oracle truth.
+`{price, timestamp, source}` REST shape. The envelope and answer-shape checks are VALIDATION,
+not an authorization boundary: `http.fetch` stays directly callable in the guest, and the gateway
+judges resolved addresses, never JSON-RPC methods or oracle truth. There is NO per-method allowlist
+and NO per-method result-shape validation; `methodOf` accepts any `[A-Za-z0-9_]{1,96}` name and
+`rpc` returns `parsed.result` unchanged. The Ethereum/Solana names in the fixtures are witnesses,
+not a frozen shape table.
 
 `check-web3.mts` gives 33 checks with a real `OpenWebContainer` (env
 `OWC_HTTP_ROUTE_RULES='*=gateway'`, explicit `uplink.gatewayFetchUrl`), a real `createGateway` and
@@ -1039,7 +1037,17 @@ A whole-tree staged-secret certification against `17d750a` then REFUSED the publ
 for a literal `url-inline-password` shape in `check-web3.mts`'s inline-credential refusal fixture.
 The fixture now composes that placeholder at runtime; the same refusal check still passes, and the
 final tree's complete staged diff passes the scanner. That fix is a FORWARD commit on published
-`b3d1413`, not a rewrite of it.
+`b3d1413`, not a rewrite of it. The W21 gate fence below is byte-for-byte the final-tree
+`w21-gate-critic-fix.log` stdout; its `check-web3` pass/floor 33 equals the gate registry floor.
+
+The completed recursive swarm's critic (`wf_4af7be8a-27f`, 59 agents) returned NOT_COMPLETE for a
+FULL Web3 claim and named six held modalities, all explicitly NOT claimed here: the streaming
+FETCH/FETCH_HEAD wire arm and the default browser arm with Web3 traffic; `result.url` /
+content-type / redirect-hop answer binding; a policy-denial (`EPOLICY`) fixture with a zero-retry
+counter; teardown, short-timeout, stalled-response and composite-oracle deadlines; duplicate,
+missing or unsolicited batch ids and overlapping concurrent calls; and a method allowlist with
+result-shape checks. It also caught two real documentation defects, fixed forward: a stale
+25-check W21 gate fence and a W17 historical fence accidentally replaced by the W21 stdout.
 
 Complete stdout of `node scripts/check-uplink-gate.mjs` on the implementation tree:
 
@@ -1054,7 +1062,7 @@ PASS check-inbound exit=0 pass=32 (floor 32) fail=0 held=0
 PASS check-gateway-fetch exit=0 pass=28 (floor 28) fail=0 held=0
 PASS check-gateway-fixes exit=0 pass=34 (floor 34) fail=0 held=0
 PASS check-gateway-lookup-disjoint exit=0 pass=8 (floor 8) fail=0 held=0
-PASS check-web3 exit=0 pass=25 (floor 25) fail=0 held=0
+PASS check-web3 exit=0 pass=33 (floor 33) fail=0 held=0
 PASS check-quic-present exit=0 pass=12 (floor 12) fail=0 held=0
 PASS check-tls12-handshake exit=0 pass=20 (floor 20) fail=0 held=0
 PASS check-gateway-fetch-stream exit=0 pass=37 (floor 37) fail=0 held=0

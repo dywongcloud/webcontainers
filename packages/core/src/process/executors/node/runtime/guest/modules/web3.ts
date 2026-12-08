@@ -1,6 +1,6 @@
 /**
  * Guest-side Web3 support: a bounded, chain-agnostic JSON-RPC 2.0 client for blockchain RPC nodes
- * (Ethereum and Solana method shapes) and blockchain-oracle reads (a Chainlink-style aggregator's
+ * (chain-agnostic; Ethereum and Solana fixtures witness the method shapes) and blockchain-oracle reads (a Chainlink-style aggregator's
  * latestRoundData()/decimals() through eth_call, and a strict REST oracle shape).
  *
  * It is one bootstrap-scope built-in factory, BF['owc:internal/web3'], reached with require('owc:internal/web3').
