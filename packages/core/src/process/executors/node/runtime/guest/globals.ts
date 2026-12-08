@@ -342,6 +342,50 @@ var NAPI_HOST = (function () {
         return requireBuiltin('child_process').spawn(file, args, options);
       }
     },
+    /*
+     * In-container UDP for the udx-native shim. This is the same synchronous virtual-hub
+     * capability the guest's own dgram family uses (net.udpBind/udpSend/udpClose), narrowed to
+     * four operations; no new host capability, wire frame or gateway route is added. The target
+     * is created before the bind, removed on close, and the hold keeps a process whose only
+     * resource is a UDX socket alive until the socket is closed. Deliveries arrive as host
+     * macrotasks, so the shim's callbacks never run inside a capability call.
+     */
+    udp: {
+      bind: function (family, address, port, onMessage) {
+        var targetId = createTarget(function (name, payload, bytes) {
+          if (name !== 'message' || bytes === undefined || bytes === null) return;
+          /* The hub hands the datagram over as an ArrayBuffer on the binary channel. */
+          try {
+            onMessage(new Uint8Array(bytes), payload && payload.address, payload && payload.port);
+          } catch (deliveryError) {
+            /* A shim callback that throws inside a host delivery must not abort the VM. */
+          }
+        });
+        var info;
+        try {
+          info = callCap('net.udpBind', { address: address, port: port, targetId: targetId, family: family });
+        } catch (bindError) {
+          deleteTarget(targetId);
+          throw bindError;
+        }
+        holdRef(1);
+        return {
+          id: info.id, port: info.port, address: info.address === undefined ? address : info.address,
+          family: family, targetId: targetId, held: true, closed: false
+        };
+      },
+      send: function (binding, address, port, bytes) {
+        return callCapBytes('net.udpSend', { socketId: binding.id, address: address, port: port }, bytes);
+      },
+      close: function (binding) {
+        if (binding.closed) return;
+        binding.closed = true;
+        deleteTarget(binding.targetId);
+        try { callCap('net.udpClose', { id: binding.id }); } catch (closeError) {}
+        if (binding.held) { holdRef(-1); binding.held = false; }
+      },
+      resolve: function (name) { return callCap('net.resolveHost', { name: name }); }
+    },
     /* Babel is the real TypeScript/JSX compiler behind the next-swc shim. It is loaded lazily so a
        process that never loads the add-on does not pay for Next's bundled Babel bundle. */
     babel: {

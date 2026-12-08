@@ -1093,6 +1093,106 @@ surface are NOT implemented. QUIC, TLS, the >=95 percent corpus gate, the unlowe
 4 MiB real-Chrome failure held pre-existing are unchanged; W11-W20 historical ceilings survive
 verbatim. No CI run id is claimed (no `.github/workflows` YAML).
 
+## W22: Hyperswarm end to end in-container
+
+The user's `node server.js` failed with `CANNOT_LOAD` / `ERR_DLOPEN_FAILED` for
+`/node_modules/udx-native/prebuilds/linux-x64/udx-native.node`: `udx-native.node` was in neither
+`NAPI_BINARIES` nor `NAPI_PACKAGES`. W22 registers one new Node-API shim, `udx-native`, whose
+`createAddon(host)` serves all 33 binding functions, 7 sizes, 23 offsets, 2 libuv flags and 4 BBR
+states of `udx-native@1.22.3`'s own `lib/{udx,socket,stream,network-interfaces}.js`. Its transport
+is a narrow `NAPI_HOST.udp` surface (`bind`, `send`, `close`, `resolve`) over the EXISTING
+synchronous `net.udpBind`/`net.udpSend`/`net.udpClose` capabilities of the in-container virtual
+network hub: NO new wire frame, capability, gateway endpoint or policy rule. Stream data uses the
+shim's own `OWCU` framing with explicit local/remote stream ids, because both ends are guests
+running this shim; native UDX wire interop is NOT claimed. Socket state is keyed by handle object
+identity in a `WeakMap`, callbacks are dispatched with the original `ctx` receiver, and every
+send/ack/close callback is deferred so no host delivery unwinds into the guest capability call.
+
+The sodium shim gains `crypto_scalarmult_ed25519_noclamp` (verified byte-for-byte against the real
+`sodium-native` addon in host-Node control runs for valid prime-order points) and the five
+`crypto_secretstream_xchacha20poly1305_{keygen,init_push,init_pull,push,pull}` bindings over the
+already-bundled `@noble/ciphers` XChaCha20-Poly1305. Its 52-byte caller-owned state is
+`key(32) || header[0..16) || counter(4 LE)` and each ciphertext is
+`tag(1) || MAC(16) || ciphertext(m)`; this is SELF-CONSISTENT BETWEEN TWO SHIM PEERS, NOT
+libsodium wire-compatible. The integration witness found a second, version-specific defect:
+`sodium-native` 5.x wrappers call the AEAD binding WITHOUT the `nsec` slot
+(`encrypt(c, m, ad, npub, k)`), while the shim was written against the 4.x/add-on six-argument
+shape, so the Noise IK handshake died with
+`crypto_aead_chacha20poly1305_ietf_encrypt requires 6 argument(s)` before any stream data.
+`support.ts` now reinserts the null for exactly the eight AEAD bindings that carry that slot.
+No WebAssembly, native code, Node built-in or ambient global state is added to the guest bundle;
+`scripts/build-napi-guest.mjs --check` is now a generated gate check.
+
+`check-hyperswarm.mts` gives 26 checks with a real `OpenWebContainer` and a committed, compressed
+JS/JSON-only fixture of hyperswarm@4.17.2's published npm dependency tree (plus license notice).
+One bootstrapper and two local HyperDHT nodes, two `Hyperswarm` instances, a 32-byte topic join and
+a two-way Noise/secretstream payload are witnessed: `REQUIRED=true,true`, `KEYPAIR=32,64`,
+`BOOT_READY=true`, `A_READY=true`, `B_READY=true`, `ANNOUNCED=true`, `JOINED=server,client`,
+`A_CONNECTION=true`, `B_CONNECTION=true`, `ENCRYPTED_A=32,32,64`, `ENCRYPTED_B=32,32,64`,
+`A_DATA=hello-from-b`, `B_DATA=hello-from-a`, `NO_ADDON_ERROR=true` and `GUEST_DONE=OK`, with no
+`CANNOT_LOAD`, `ERR_DLOPEN_FAILED` or `UNEXPECTED` line. Four of its 26 checks witness the
+panel's sodium edge findings (a low-order point refused without writing `q`, both detached AEAD
+decrypt shapes through the 5.x wrapper, and a secretstream counter that refuses to reuse a
+`(key, nonce)` pair). The pre-fix control on the same fixture printed
+`CANNOT_LOAD Cannot load addon 'file:///app/node_modules/udx-native/prebuilds/linux-x64/udx-native.node'`.
+
+`check-udx-shim.mts` gives 5 host-side checks over an in-memory UDP hub for the two UDX edge states
+the small-payload hyperswarm envelope cannot reach: a destroy in the same macrotask as a write must
+still fire the deferred ack (`onack 7,onclose 0`), a 70000-byte DATA frame reaches `ondata 70000`,
+and a frame past the 1 MiB payload bound closes the stream with
+`ERR_OWC_UDX_FRAME_TOO_LARGE` both inbound and at the sender with no ack. The final panel
+`wf_76d7cb78-987` (3 refuters + judge) KILLED the frozen first revision (local `79bc995`, amended before publish; udx=REFUTED, crypto=REFUTED,
+witness=not refuted, `survives=false`) and named five latent defects; all five are fixed on this tree with these bounded regression checks. The refutations were in-memory/host-Node arithmetic
+outside the witnessed in-container flow, NOT a failure of that flow.
+
+Complete stdout of `node scripts/check-uplink-gate.mjs` on the implementation tree:
+
+```
+PASS uplink-protocol exit=0
+PASS ca-roots exit=0
+PASS aead-wasm exit=0
+PASS quic-guest exit=0
+PASS napi-guest exit=0
+PASS check-gateway exit=0 pass=202 (floor 202) fail=0 held=0
+PASS check-wire exit=0 pass=60 (floor 60) fail=0 held=0
+PASS check-inbound exit=0 pass=32 (floor 32) fail=0 held=0
+PASS check-gateway-fetch exit=0 pass=28 (floor 28) fail=0 held=0
+PASS check-gateway-fixes exit=0 pass=34 (floor 34) fail=0 held=0
+PASS check-gateway-lookup-disjoint exit=0 pass=8 (floor 8) fail=0 held=0
+PASS check-web3 exit=0 pass=33 (floor 33) fail=0 held=0
+PASS check-hyperswarm exit=0 pass=26 (floor 26) fail=0 held=0
+PASS check-udx-shim exit=0 pass=5 (floor 5) fail=0 held=0
+PASS check-quic-present exit=0 pass=12 (floor 12) fail=0 held=0
+PASS check-tls12-handshake exit=0 pass=20 (floor 20) fail=0 held=0
+PASS check-gateway-fetch-stream exit=0 pass=37 (floor 37) fail=0 held=0
+PASS check-uplink-fetch exit=0 pass=21 (floor 21) fail=0 held=0
+PASS check-http-wire-route exit=0 pass=15 (floor 15) fail=0 held=0
+PASS check-uplink exit=0 pass=16 (floor 16) fail=0 held=0
+PASS check-uplink-guest exit=0 pass=18 (floor 18) fail=0 held=0
+PASS check-uplink-inbound exit=0 pass=49 (floor 49) fail=0 held=0
+PASS check-uplink-fixes exit=0 pass=17 (floor 17) fail=0 held=0
+PASS check-virtual-nic exit=0 pass=29 (floor 29) fail=0 held=0
+PASS check-cluster-namespace exit=0 pass=15 (floor 15) fail=0 held=0
+PASS check-aead-wasm exit=0 pass=24 (floor 24) fail=0 held=0
+PASS check-container-bridge exit=0 pass=7 (floor 7) fail=0 held=0
+PASS check-gateway-fetch-bounds exit=0 pass=6 (floor 6) fail=0 held=0
+PASS check-uplink-tls exit=0 pass=9 (floor 9) fail=0 held=0
+PASS check-tls-throughput exit=0 pass=15 (floor 15) fail=0 held=0
+PASS check-tls-bridge-bound exit=0 pass=2 (floor 2) fail=0 held=0
+PASS check-tls-fallback exit=0 pass=3 (floor 3) fail=0 held=0
+uplink gate: 32 suites, 0 failed, 0 held
+all uplink checks ran and passed
+```
+
+Claim ceilings: offline in-container loopback UDP only; NO public DHT bootstrap, external UDP,
+real-Chrome/:5173 witness (a browser run needs the two-step dist rebuild and Vite `--force`),
+native UDX wire interop, libsodium secretstream wire interop, holepunching, NAT traversal,
+relayThrough, IPv6 UDX, congestion control/retransmission (the shim relies on the lossless
+in-container hub), a claim that the shims are total/native-equivalent on arbitrary inputs,
+SDK compatibility, CI run id or >=95 percent corpus gate. `udx_napi_lookup` accepts IP literals
+only; one OWCU frame is bounded at 1 MiB. The old "UDP never leaves" boundary is unchanged;
+W11-W21 historical ceilings survive verbatim.
+
 ## Not witnessed here
 
 A 4 MiB TLS round trip in real Chrome (fails on both trees, W12), a hidden or throttled browser tab, two concurrent browser tabs sharing one gateway, a

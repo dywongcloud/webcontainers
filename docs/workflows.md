@@ -136,12 +136,27 @@ its witness lane designed the loopback fixtures; its refuter found no hard mecha
 increment must break the gate or the zero-trust policy. W21 records the resulting 33-check suite
 and the 29-suite gate.
 
+## W22 run record
+
+W22 used four independent read-only research agents (UDX binding contract, guest UDP hub,
+hyperswarm end-to-end needs, NAPI shim wiring) and three disjoint implementation lanes
+(`src/napi/udx-native`, `src/napi/sodium`, the offline npm fixture + `check-hyperswarm.mts`),
+with the main thread owning `globals.ts`, `registry.ts`, generated guest modules, gate, docs and
+integration. The research lanes converged on one shim over the existing synchronous net.udp*
+capabilities plus two sodium primitives; the sodium lane witnessed
+`crypto_scalarmult_ed25519_noclamp` against the real addon (10/10 clamped, 4/4 unclamped)
+and a 5/5 secretstream round trip, and the UDX lane witnessed 40/40 stub checks. The main-thread
+integration found the real defect on this dependency version: `sodium-native` 5.x wrappers call
+the AEAD binding WITHOUT the nsec slot, while the shim expected the 4.x/add-on shape; `support.ts`
+now reinserts the null. Final panel `wf_76d7cb78-987` (3 refuters + judge) KILLED the frozen first revision (local `79bc995`, amended before publish; udx=REFUTED, crypto=REFUTED, witness=not refuted, `survives=false`) with five latent must-fixes; all five were fixed with bounded regression checks before publish. See `docs/VALIDATION_WITNESSES.md` W22.
+
 ## Claim ceiling
+
 
 These scripts are verification machinery, not a passing gate. The parent logs lane and discovery
 counts (`:120,:193`) and returns verdict tallies (`:216-217`). The Run record above quotes one run
 id for the read-only research swarm, but this page quotes no `CHECK PASS` line and no browser
-result; the main thread owns all builds, checks and browser witnesses. A complete TLS 1.2 stack beyond W20's bounded client subset, UDP, hosted public exposure, the engine-level ALS/`workStore` invariant and the
+result; the main thread owns all builds, checks and browser witnesses. A complete TLS 1.2 stack beyond W20's bounded client subset, external UDP, hosted public exposure, the engine-level ALS/`workStore` invariant and the
 `>=95%` corpus finish line remain open (`docs/external-databases.md#not-there-yet`,
 `docs/compatibility.md:28`, `docs/reference/compatibility-notes.md:2039-2043`); none is closed by
 adding a workflow.

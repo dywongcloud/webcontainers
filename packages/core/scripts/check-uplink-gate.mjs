@@ -29,6 +29,10 @@ const SUITES = [
     { name: 'check-gateway-lookup-disjoint', cwd: gateway, script: 'scripts/check-gateway-lookup-disjoint.mts', floor: 8, env: {} },
     /* Web3 JSON-RPC and oracle reads through a real gateway with loopback fixtures. */
     { name: 'check-web3', cwd: root, script: 'scripts/check-web3.mts', floor: 33, env: {} },
+    /* Hyperswarm end to end over the in-container UDP hub: local DHT, two peers, encrypted data. */
+    { name: 'check-hyperswarm', cwd: root, script: 'scripts/check-hyperswarm.mts', floor: 26, env: {} },
+    /* UDX shim edge states the hyperswarm envelope cannot reach: deferred ack, bounded frames. */
+    { name: 'check-udx-shim', cwd: root, script: 'scripts/check-udx-shim.mts', floor: 5, env: {} },
     /* QUIC v1 / HTTP/3 in-container loopback reachability; no browser or external UDP. */
     { name: 'check-quic-present', cwd: root, script: 'scripts/check-quic-present.mts', floor: 12, env: {} },
     /* Opt-in TLS 1.2 client subset against a local TLSv1.2-pinned server; default stays TLS 1.3. */
@@ -71,6 +75,8 @@ const generated = [
     { name: 'ca-roots', cwd: root, command: 'node', args: ['scripts/build-ca-roots.mjs', '--check'] },
     { name: 'aead-wasm', cwd: root, command: 'node', args: ['scripts/build-aead-wasm.mjs', '--check'] },
     { name: 'quic-guest', cwd: root, command: 'node', args: ['scripts/build-quic-guest.mjs', '--check'] },
+    /* Every registered Node-API shim must have a current generated guest module. */
+    { name: 'napi-guest', cwd: root, command: 'node', args: ['scripts/build-napi-guest.mjs', '--check'] },
 ];
 
 function run(entry) {

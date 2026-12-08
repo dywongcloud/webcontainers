@@ -9,7 +9,7 @@ no-reload witness for a gateway-ONLY restart: its page origin is a harness-only 
 it does NOT cover restarting the published Vite plugin. W2's browser runs used a stale worker
 bundle through two wrong workspace links; W9 is the corrected-bundle re-run to cite.
 
-Witnesses: W1 `node scripts/check-uplink-gate.mjs` (29 suites from W21, default offline; W13 quotes the earlier 22-suite and W17 the 24-suite stdout verbatim; one `OWC_LIVE=1` run of the 22-suite gate was green on this host but its stdout is NOT quoted in this ledger);
+Witnesses: W1 `node scripts/check-uplink-gate.mjs` (32 suites from W22, default offline; W13 quotes the earlier 22-suite and W17 the 24-suite stdout verbatim; one `OWC_LIVE=1` run of the 22-suite gate was green on this host but its stdout is NOT quoted in this ledger);
 W2 real Chrome on :5173 (PG_OK, REDIS_OK, DENIED, TLS_OK, REST_OK, EXPOSE :3000, host-side 200, /info 421; pre-link-correction bundle);
 W3 `check-container-bridge.mts` (container.expose + gateway restart with a new token in a Node-hosted container);
 W4 `tsc --noEmit` for gateway, core, api, playground app and playground node;
@@ -30,6 +30,7 @@ W18 swarm-critic follow-ups: `wf_102272a8-a76` completed (67 agents), discovery 
 W19 reduced-stack WASM (3 pages/196608 B), 24-check footprint suite, lookup-signal disjointness fix with a published-tree control, deterministic check-wire cap burst, two 4 MiB A/B controls, and the recursive optimization swarm `wf_584d3f30-5b7`;
 W20 QUIC/HTTP3 presence: `check-quic-present.mts` (12 checks, two authority forms), `build-quic-guest.mjs --check`, the localhost UDP-family fix and the recursive swarm `wf_8fdd1bd1-fff`;
 W21 Web3: `check-web3.mts` (33 checks), the `owc:internal/web3` guest built-in, Ethereum/Solana JSON-RPC and Chainlink/REST oracle fixtures through a real gateway, and the recursive swarm `wf_4af7be8a-27f`.
+W22 Hyperswarm: `check-hyperswarm.mts` (26 checks), `check-udx-shim.mts` (5 checks), the `udx-native` and extended sodium Node-API shims, an offline JS/JSON-only npm fixture and three local HyperDHT nodes with a two-way Noise/secretstream payload in one real container.
 
 ## Changed files
 
@@ -234,6 +235,34 @@ W21 Web3: `check-web3.mts` (33 checks), the `owc:internal/web3` guest built-in, 
 W21 forward commit (on published `b3d1413`, not a rewrite): the inline-credential refusal fixture
 composes its placeholder at runtime; the same 33 checks and 29-suite gate stay green, and the
 whole-tree `check-staged-secrets.mjs` certification against `17d750a` passes on the final diff.
+
+## W22 Hyperswarm files (get-hyperswarm-working-end-to-end)
+
+- `AGENTS.md` | get-hyperswarm-working-end-to-end | W22 (31-suite / W9-W22 pointers, under 30000 bytes)
+- `docs/PENDING_VALIDATION.md` | get-hyperswarm-working-end-to-end | W1/W22 witness lines + ledger
+- `docs/VALIDATION_WITNESSES.md` | get-hyperswarm-working-end-to-end | W22 complete gate stdout + ceilings
+- `docs/known-limitations.md` | get-hyperswarm-working-end-to-end | W22 in-container UDP scope
+- `docs/workflows.md` | get-hyperswarm-working-end-to-end | W22 panel run record
+- `packages/core/scripts/check-uplink-gate.mjs` | get-hyperswarm-working-end-to-end | W22 (32 suites, check-hyperswarm floor 26, check-udx-shim floor 5, napi-guest generated check)
+- `packages/core/scripts/check-hyperswarm.mts` | get-hyperswarm-working-end-to-end | W22 (22 checks)
+- `packages/core/scripts/check-udx-shim.mts` | get-hyperswarm-working-end-to-end | W22 (5 edge-state checks)
+- `packages/core/scripts/fixtures/hyperswarm-deps.json` | get-hyperswarm-working-end-to-end | W22 offline npm JS/JSON fixture
+- `packages/core/scripts/fixtures/hyperswarm-notice.md` | get-hyperswarm-working-end-to-end | W22 license notices for 60 vendored packages
+- `packages/core/src/napi/registry.ts` | get-hyperswarm-working-end-to-end | W22 udx-native shim registration
+- `packages/core/src/napi/udx-native/index.ts` | get-hyperswarm-working-end-to-end | W22 createAddon entry
+- `packages/core/src/napi/udx-native/constants.ts` | get-hyperswarm-working-end-to-end | W22 69 numeric exports
+- `packages/core/src/napi/udx-native/frames.ts` | get-hyperswarm-working-end-to-end | W22 OWCU framing
+- `packages/core/src/napi/udx-native/state.ts` | get-hyperswarm-working-end-to-end | W22 handle-identity registry
+- `packages/core/src/napi/udx-native/runtime.ts` | get-hyperswarm-working-end-to-end | W22 33 binding functions
+- `packages/core/src/napi/sodium/index.ts` | get-hyperswarm-working-end-to-end | W22 noclamp + secretstream bindings
+- `packages/core/src/napi/sodium/support.ts` | get-hyperswarm-working-end-to-end | W22 sodium-native 5 AEAD nsec normalization
+- `packages/core/src/napi/sodium/secretstream.ts` | get-hyperswarm-working-end-to-end | W22 self-consistent secretstream state
+- `packages/core/src/process/executors/node/runtime/guest/globals.ts` | get-hyperswarm-working-end-to-end | W22 NAPI_HOST.udp surface
+- `packages/core/src/process/executors/node/runtime/guest/modules/napi.ts` | get-hyperswarm-working-end-to-end | W22 12 shims
+- `packages/core/src/process/executors/node/runtime/guest/modules/napi-udx-native.ts` | get-hyperswarm-working-end-to-end | W22 generated udx-native guest module
+- `packages/core/src/process/executors/node/runtime/guest/modules/napi-sodium.ts` | get-hyperswarm-working-end-to-end | W22 regenerated sodium guest module
+- `packages/core/src/process/executors/node/runtime/guest/modules/napi-canvas.ts` | get-hyperswarm-working-end-to-end | W22 regenerated header (script bytes unchanged)
+- `packages/core/src/process/executors/node/runtime/guest/modules/napi-sharp.ts` | get-hyperswarm-working-end-to-end | W22 regenerated header (script bytes unchanged)
 
 ## Out of reach (held, not rows)
 

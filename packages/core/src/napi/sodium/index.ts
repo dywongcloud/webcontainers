@@ -27,8 +27,10 @@ import {
     typedArray,
     uint32,
     UNSUPPORTED_CODE,
-    unsupportedError
+    unsupportedError,
+    write
 } from './support';
+import { SECRETSTREAM_BINDINGS } from './secretstream';
 import {
     AeadKind,
     aeadOpen,
@@ -79,6 +81,12 @@ const AUTH_BYTES = 32;
 const AUTH_KEYBYTES = 32;
 const SCALARMULT_BYTES = 32;
 const SCALARMULT_SCALARBYTES = 32;
+const SCALARMULT_ED25519_BYTES = 32;
+const SCALARMULT_ED25519_SCALARBYTES = 32;
+/** The order of the prime-order subgroup of edwards25519, as noble's CURVE.n spells it. */
+const ED25519_ORDER = BigInt('0x1000000000000000000000000000000014def9dea2f79cd65812631a5cf5d3ed');
+/** libsodium reads a scalar as a 255-bit little-endian number, so bit 255 is not part of it. */
+const ED25519_SCALAR_MASK = (BigInt(1) << BigInt(255)) - BigInt(1);
 const RANDOMBYTES_SEEDBYTES = 32;
 const ONETIMEAUTH_BYTES = 16;
 const ONETIMEAUTH_KEYBYTES = 32;
@@ -637,6 +645,54 @@ function crypto_scalarmult_base(args: IArguments): undefined {
     return undefined;
 }
 
+/** libsodium reads scalars for crypto_scalarmult_ed25519_noclamp little-endian, ignoring bit 255. */
+function littleEndianScalar(bytes: Uint8Array): bigint {
+    let scalar = BigInt(0);
+    for (let i = bytes.length - 1; i >= 0; i--) scalar = (scalar << BigInt(8)) | BigInt(bytes[i]);
+    return scalar & ED25519_SCALAR_MASK;
+}
+
+/**
+ * crypto_scalarmult_ed25519_noclamp: the unclamped Ed25519 scalar multiplication that
+ * noise-curve-ed uses for the hyperswarm/hyperdht handshake. libsodium reduces the scalar modulo
+ * the group order before multiplying (ge25519_scalarmult_noclamp), which noble's multiply insists
+ * on as well, and reports -1 for the identity result and for a point it cannot decode. Both that
+ * reduction and the discarded high bit were measured against the real add-on.
+ */
+function crypto_scalarmult_ed25519_noclamp(args: IArguments): number {
+    argv(args, 3, 'crypto_scalarmult_ed25519_noclamp');
+    const q = typedArray(args[0], 'q');
+    const n = typedArray(args[1], 'n');
+    const p = typedArray(args[2], 'p');
+    assertLength(q.length, SCALARMULT_ED25519_BYTES, 'q', 'crypto_scalarmult_ed25519_BYTES');
+    assertLength(n.length, SCALARMULT_ED25519_SCALARBYTES, 'n', 'crypto_scalarmult_ed25519_SCALARBYTES');
+    assertLength(p.length, SCALARMULT_ED25519_BYTES, 'p', 'crypto_scalarmult_ed25519_BYTES');
+    let point: ReturnType<typeof ed25519.ExtendedPoint.fromHex>;
+    try {
+        point = ed25519.ExtendedPoint.fromHex(p);
+    } catch {
+        return -1;
+    }
+    /* libsodium refuses small-order and identity points (ge25519_has_small_order): eight times
+       such a point is the identity, while eight times a prime-order point never is. The real
+       add-on returns -1 and leaves q untouched for those inputs; fromHex alone accepts them. */
+    const eight = point.multiply(BigInt(8)).toRawBytes();
+    if (eight[0] === 1) {
+        let identity = true;
+        for (let i = 1; i < eight.length; i++) if (eight[i] !== 0) { identity = false; break; }
+        if (identity) return -1;
+    }
+    const scalar = littleEndianScalar(n) % ED25519_ORDER;
+    if (scalar === BigInt(0)) {
+        // The identity point, encoded as (x=0, y=1): what the add-on leaves in q when it refuses.
+        q.fill(0);
+        q[0] = 1;
+        return -1;
+    }
+    write(q, point.multiply(scalar).toRawBytes());
+    return 0;
+}
+
 function crypto_onetimeauth(args: IArguments): undefined {
     argv(args, 3, 'crypto_onetimeauth');
     const out = typedArray(args[0], 'out');
@@ -941,10 +997,12 @@ const IMPLEMENTED: Readonly<Record<string, (args: IArguments) => unknown>> = {
     crypto_onetimeauth_verify,
     crypto_scalarmult,
     crypto_scalarmult_base,
+    crypto_scalarmult_ed25519_noclamp,
     crypto_secretbox_detached,
     crypto_secretbox_easy,
     crypto_secretbox_open_detached,
     crypto_secretbox_open_easy,
+    ...SECRETSTREAM_BINDINGS,
     crypto_sign_detached,
     crypto_sign_ed25519_pk_to_curve25519,
     crypto_sign_ed25519_sk_to_curve25519,
@@ -993,11 +1051,6 @@ const UNSUPPORTED_REASONS: Readonly<Record<string, string>> = {
         'scrypt needs a large memory-hard scratch area the guest cannot afford',
     crypto_pwhash_scryptsalsa208sha256_str_verify_async:
         'scrypt needs a large memory-hard scratch area the guest cannot afford',
-    crypto_secretstream_xchacha20poly1305_init_push: 'streaming state is a native struct in a caller-owned buffer',
-    crypto_secretstream_xchacha20poly1305_init_pull: 'streaming state is a native struct in a caller-owned buffer',
-    crypto_secretstream_xchacha20poly1305_push: 'streaming state is a native struct in a caller-owned buffer',
-    crypto_secretstream_xchacha20poly1305_pull: 'streaming state is a native struct in a caller-owned buffer',
-    crypto_secretstream_xchacha20poly1305_rekey: 'streaming state is a native struct in a caller-owned buffer',
     crypto_generichash_init: 'streaming state is a native struct in a caller-owned buffer',
     crypto_generichash_update: 'streaming state is a native struct in a caller-owned buffer',
     crypto_generichash_final: 'streaming state is a native struct in a caller-owned buffer',

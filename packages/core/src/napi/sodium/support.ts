@@ -43,6 +43,38 @@ function foldBufferTriples(args: IArguments): unknown[] {
     return folded;
 }
 
+/**
+ * sodium-native 5.x's wrapper checks `nsec === null` itself and then calls the add-on WITHOUT that
+ * slot: `crypto_aead_*_encrypt(c, m, ad, npub, k)` instead of the 4.x/add-on shape
+ * `(c, m, ad, nsec, npub, k)`. The shim's bindings are written against the add-on shape, so put
+ * the absent null back before a binding sees the arguments. The table names exactly the eight AEAD
+ * bindings that have an nsec slot and where it sits in the add-on's parameter list.
+ */
+const AEAD_NSEC: Readonly<Record<string, number>> = {
+    crypto_aead_chacha20poly1305_ietf_encrypt: 3,
+    crypto_aead_chacha20poly1305_ietf_decrypt: 1,
+    crypto_aead_chacha20poly1305_ietf_encrypt_detached: 4,
+    crypto_aead_chacha20poly1305_ietf_decrypt_detached: 1,
+    crypto_aead_xchacha20poly1305_ietf_encrypt: 3,
+    crypto_aead_xchacha20poly1305_ietf_decrypt: 1,
+    crypto_aead_xchacha20poly1305_ietf_encrypt_detached: 4,
+    crypto_aead_xchacha20poly1305_ietf_decrypt_detached: 1
+};
+
+function withNsec(name: string | undefined, args: IArguments): IArguments {
+    const at = name === undefined ? undefined : AEAD_NSEC[name];
+    /* The two decrypt_detached wrappers also omit nsec but call the add-on with six arguments
+       (m, c, mac, ad, npub, k), so they need a seven-argument add-on shape like encrypt_detached. */
+    const expected = at === 4 || (at === 1 && name !== undefined && name.endsWith('_decrypt_detached')) ? 7 : 6;
+    if (at === undefined || args.length !== expected - 1) return args;
+    const values: unknown[] = [];
+    for (let i = 0; i < args.length; i++) {
+        if (i === at) values.push(null);
+        values.push(args[i]);
+    }
+    return asArguments(values);
+}
+
 /** A binding function as Napi::Function::New makes it: no name, length 0, any arguments. */
 /** Rebuild the arguments object the bindings expect from the folded values. */
 function asArguments(values: unknown[]): IArguments {
@@ -68,7 +100,7 @@ export function napiFunction(impl: (args: IArguments) => unknown, name?: string)
     const fn = function () {
         const args =
             arguments.length && arguments[0] instanceof ArrayBuffer ? asArguments(foldBufferTriples(arguments)) : arguments;
-        return bound(args);
+        return bound(withNsec(name, args));
     };
     Object.defineProperty(fn, 'name', { value: '' });
     return fn;

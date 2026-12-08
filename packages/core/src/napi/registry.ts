@@ -146,5 +146,15 @@ export const NAPI_SHIMS: readonly NapiShim[] = [
             'lightningcss-linux-x64-gnu': ['lightningcss.linux-x64-gnu.node'],
             'lightningcss-linux-x64-musl': ['lightningcss.linux-x64-musl.node']
         }
+    },
+    {
+        // udx-native 1.22.3: binding.js is require('require-addon')('.', __filename), resolving
+        // prebuilds/<platform>-<arch>/udx-native.node. npm ships that ELF file, so the placeholder
+        // path registers the package and the basename covers every platform directory. The shim
+        // serves udx-native's own lib/{udx,socket,stream,network-interfaces}.js over the guest's
+        // in-container UDP hub; see src/napi/udx-native/index.ts. External UDP is NOT claimed.
+        name: 'udx-native',
+        binaries: ['udx-native.node'],
+        packages: { 'udx-native': ['prebuilds/linux-x64/udx-native.node'] }
     }
 ];
