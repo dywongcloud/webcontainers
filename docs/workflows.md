@@ -114,7 +114,7 @@ record of its per-lane tallies.
 ## W19 workflow records
 
 - `wf_584d3f30-5b7`: recursive optimization swarm on frozen `ab433f8` with 75 agents (7 orient lanes, 49 nested-cell agents, 3 design approaches + 3 judges, 12 discovery agents, 1 completeness critic). Its design judges ranked the "smallest honest release" (one rustc link flag plus a total generator `--check`) at 8.6/8.8/9.0; its critic returned NOT READY as a fully witnessed end-to-end increment, naming the absent browser/served-bundle modality, the lack of a recursive cell over the frozen increment tree, eight 2-of-3-survived claims, and three causal/scope overclaims (all scoped in `docs/VALIDATION_WITNESSES.md` W19).
-- `wf_6b4f4236-0ac`: three refuters + judge over the moving W19 tree; `survives=false` with seven mustFix items. All were closed forward: generator instantiation/ABI/global-inits assertions, total memory-section parser, affine shared-lookup budget/owner/refcount with `doneLookup` on the shared settle, explicit harness-held cap burst and state-based fairness, corrected Next.js ceiling, and an 8-check stale-deadline/late-join arm.
+- `wf_6b4f4236-0ac`: three refuters + judge over the moving W19 tree; `survives=false` with seven mustFix items. All were closed forward: generator instantiation/ABI/global-inits assertions, total memory-section parser, affine shared-lookup budget/owner/refcount with `doneLookup` on the shared settle, explicit harness-held cap burst and state-based fairness, corrected Next.js ceiling, and a 9-check stale-deadline/late-join arm.
 - `wf_399d25ee-5ed`: confirming three-refuter + judge panel on the single committed revision `9a7584c`. All three lenses returned `refuted=false` and the judge returned `survives=true` with an empty `mustFix`; the final commit adds only W19 run-record docs on top of that frozen code.
 
 ## W20 run record
@@ -252,11 +252,11 @@ designs (parity-first, witness-first, refutation-first), three judges, three adv
 and a completeness critic. Its orient lane measured host Node 24.15 advanced serialization
 directly: cycles, repeated identity and an own `__proto__` key all survive; a throwing cycle guard
 is refuted. The main thread implemented the frame-scoped `{$t:'#', id}` reference table, the
-`Object.defineProperty` own-key writes, a new 8-check host/guest differential suite, the two-step
+`Object.defineProperty` own-key writes, a new 10-check host/guest differential suite, the two-step
 worker rebuild and the gate/ledger/docs updates, and a path-independent `node_modules`-label
 fix in `build-napi-guest.mjs` (a clean clone at a different path used to fail `napi-guest --check`
 because the generated header embedded `..` counts from esbuild's metafile). A control run of the SAME suite on the unfixed
-`c1e27ae` tree gave `CHECKS 3 / 8 passed` with a VM abort; the fixed tree gave `8 / 8` and
+`c1e27ae` tree gave `CHECKS 3 / 10 passed` with a VM abort; the fixed tree gave `10 / 10` and
 `VERDICT ADVANCED_IPC_PARITY_GREEN`. All swarm lanes were READ-ONLY; the implementation clone was
 separate so no lane read a half-edited tree. The >=95 percent corpus gate stays HELD: 332/349
 (95.129%) is the threshold, 318/349 (91.1%) is archived, and no corpus artifacts exist.

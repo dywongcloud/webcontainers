@@ -250,7 +250,7 @@ whole-tree `check-staged-secrets.mjs` certification against `17d750a` passes on 
 - `docs/known-limitations.md` | get-hyperswarm-working-end-to-end | W22 in-container UDP scope
 - `docs/workflows.md` | get-hyperswarm-working-end-to-end | W22 panel run record
 - `packages/core/scripts/check-uplink-gate.mjs` | get-hyperswarm-working-end-to-end | W22 (32 suites, check-hyperswarm floor 26, check-udx-shim floor 5, napi-guest generated check)
-- `packages/core/scripts/check-hyperswarm.mts` | get-hyperswarm-working-end-to-end | W22 (22 checks)
+- `packages/core/scripts/check-hyperswarm.mts` | get-hyperswarm-working-end-to-end | W22 (26 checks)
 - `packages/core/scripts/check-udx-shim.mts` | get-hyperswarm-working-end-to-end | W22 (5 edge-state checks)
 - `packages/core/scripts/fixtures/hyperswarm-deps.json` | get-hyperswarm-working-end-to-end | W22 offline npm JS/JSON fixture
 - `packages/core/scripts/fixtures/hyperswarm-notice.md` | get-hyperswarm-working-end-to-end | W22 license notices for 60 vendored packages
@@ -288,7 +288,7 @@ whole-tree `check-staged-secrets.mjs` certification against `17d750a` passes on 
 - `packages/core/src/napi/udx-native/state.ts` | connect-with-remote-hyperswarm-nodes-seamlessly | W23 UdpHost.lookup
 - `packages/core/src/napi/udx-native/runtime.ts` | connect-with-remote-hyperswarm-nodes-seamlessly | W23 udx_napi_lookup DNS path
 - `packages/core/src/process/executors/node/runtime/guest/modules/napi-udx-native.ts` | connect-with-remote-hyperswarm-nodes-seamlessly | W23 regenerated shim bundle
-- `packages/core/scripts/check-remote-hyperswarm.mts` | connect-with-remote-hyperswarm-nodes-seamlessly | W23 (29 checks)
+- `packages/core/scripts/check-remote-hyperswarm.mts` | connect-with-remote-hyperswarm-nodes-seamlessly | W23 (31 checks)
 - `packages/core/scripts/check-uplink-gate.mjs` | connect-with-remote-hyperswarm-nodes-seamlessly | W23 (33 suites, check-remote-hyperswarm floor 33)
 
 ## W24 remote peer files (establish-seamless-encrypted-connections-to-remote-hyperswarm-pe)
@@ -299,7 +299,7 @@ whole-tree `check-staged-secrets.mjs` certification against `17d750a` passes on 
 - `docs/known-limitations.md` | establish-seamless-encrypted-connections-to-remote-hyperswarm-pe | W24 scoped native-wire boundary
 - `docs/workflows.md` | establish-seamless-encrypted-connections-to-remote-hyperswarm-pe | W24 swarm/panel run record
 - `packages/core/scripts/check-uplink-gate.mjs` | establish-seamless-encrypted-connections-to-remote-hyperswarm-pe | W24 (34 suites, check-remote-peer floor 23)
-- `packages/core/scripts/check-remote-peer.mts` | establish-seamless-encrypted-connections-to-remote-hyperswarm-pe | W24 (21 checks)
+- `packages/core/scripts/check-remote-peer.mts` | establish-seamless-encrypted-connections-to-remote-hyperswarm-pe | W24 (23 checks)
 - `packages/core/scripts/check-hyperswarm.mts` | establish-seamless-encrypted-connections-to-remote-hyperswarm-pe | W24 libsodium counter-wrap rekey check
 - `packages/core/scripts/fixtures/remote-peer-addons.json` | establish-seamless-encrypted-connections-to-remote-hyperswarm-pe | W24 test-only native addon fixture
 - `packages/core/scripts/fixtures/remote-peer-notice.md` | establish-seamless-encrypted-connections-to-remote-hyperswarm-pe | W24 license notice
@@ -369,7 +369,7 @@ whole-tree `check-staged-secrets.mjs` certification against `17d750a` passes on 
 - `packages/core/src/napi/udx-native/runtime.ts` | finish-all-held-aaa-items | W28 relay_to + forwardRelay
 - `packages/core/src/napi/udx-native/state.ts` | finish-all-held-aaa-items | W28 StreamState.relayTo
 - `packages/core/src/process/executors/node/runtime/guest/modules/napi-udx-native.ts` | finish-all-held-aaa-items | W28 regenerated shim
-- `packages/core/scripts/check-uplink-gate.mjs` | finish-all-held-aaa-items | W28 (40 suites, floors 62/37/30/53/8)
+- `packages/core/scripts/check-uplink-gate.mjs` | finish-all-held-aaa-items | W28 (40 suites, floors 62/37/30/53/10)
 
 ## W29 fan-out fixes (finish-all-held-aaa-items)
 
@@ -389,7 +389,7 @@ whole-tree `check-staged-secrets.mjs` certification against `17d750a` passes on 
 - `packages/core/src/process/executors/node/runtime/guest/modules/napi-udx-native.ts` | finish-all-held-aaa-items | W29 regenerated shim
 - `packages/core/scripts/check-ipv6-udx.mts` | finish-all-held-aaa-items | W29 (30 checks incl. 31-pair DATA SACK cap and relay close parity)
 - `packages/core/scripts/check-uplink-ice.mts` | finish-all-held-aaa-items | W29 ICE checklist suite (37 checks, codec-recomputed priority)
-- `packages/core/scripts/check-uplink-gate.mjs` | finish-all-held-aaa-items | W29 (40 suites, floors 62/37/30/53/8)
+- `packages/core/scripts/check-uplink-gate.mjs` | finish-all-held-aaa-items | W29 (40 suites, floors 62/37/30/53/10)
 - `scripts/check-ledger-shape.mjs` | finish-all-held-aaa-items | W29 CI floor/row-parity check
 
 ## W30 advanced-IPC identity (finish-all-held-aaa-items)
@@ -401,8 +401,8 @@ whole-tree `check-staged-secrets.mjs` certification against `17d750a` passes on 
 - `docs/known-limitations.md` | finish-all-held-aaa-items | W30 held work queue
 - `docs/compatibility.md` | finish-all-held-aaa-items | W30 exact 332/349 corpus threshold
 - `packages/core/src/process/executors/node/runtime/guest/modules/child.ts` | finish-all-held-aaa-items | W30 frame-scoped reference table + own __proto__
-- `packages/core/scripts/check-child-ipc-advanced.mts` | finish-all-held-aaa-items | W30 (8 checks, host-vs-guest advanced IPC differential)
-- `packages/core/scripts/check-uplink-gate.mjs` | finish-all-held-aaa-items | W30 (40 suites, floors 62/37/30/53/8)
+- `packages/core/scripts/check-child-ipc-advanced.mts` | finish-all-held-aaa-items | W30 (10 checks, host-vs-guest advanced IPC differential incl. own $t cycle and array custom keys)
+- `packages/core/scripts/check-uplink-gate.mjs` | finish-all-held-aaa-items | W30 (40 suites, floors 62/37/30/53/10)
 
 - `packages/core/scripts/build-napi-guest.mjs` | finish-all-held-aaa-items | W30 regenerated path-independent header
 - `packages/core/src/process/executors/node/runtime/guest/modules/napi-sodium.ts` | finish-all-held-aaa-items | W30 regenerated path-independent header

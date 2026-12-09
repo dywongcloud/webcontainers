@@ -334,9 +334,18 @@ function cpEncodeRef(value, ctx) {
     });
     shape = { $t: 'S', v: members };
   } else if (Array.isArray(value)) {
-    shape = value.map(function (item) {
+    /* Host V8 structured clone keeps an array's own enumerable NON-INDEX properties too (and
+       the identity/cycles they hold); Array.prototype.map alone would silently drop them.
+       'A' carries the encoded indices in v and the encoded extra own keys in x. */
+    var extras = {};
+    var arrayKeys = Object.keys(value);
+    for (var a = 0; a < arrayKeys.length; a++) {
+      if (/^(0|[1-9][0-9]*)$/.test(arrayKeys[a])) continue;
+      cpSet(extras, arrayKeys[a], cpEncodeRef(value[arrayKeys[a]], ctx));
+    }
+    shape = { $t: 'A', v: value.map(function (item) {
       return cpEncodeRef(item, ctx);
-    });
+    }), x: extras };
   } else {
     var out = {};
     var keys = Object.keys(value);
@@ -374,6 +383,7 @@ function cpDecodeRef(value, ctx) {
         if (Array.isArray(shape)) shell = [];
         else if (shape !== null && typeof shape === 'object' && shape.$t === 'M') shell = new Map();
         else if (shape !== null && typeof shape === 'object' && shape.$t === 'S') shell = new Set();
+        else if (shape !== null && typeof shape === 'object' && shape.$t === 'A') shell = [];
         else shell = {};
         ctx.byId.set(id, shell);
         var decoded = cpDecodeRef(shape, ctx);
@@ -391,6 +401,16 @@ function cpDecodeRef(value, ctx) {
       case 'x': return Number(value.v);
       case 'n': return BigInt(value.v);
       case 'd': return new Date(value.v);
+      case 'A': {
+        var array = value.v.map(function (item) {
+          return cpDecodeRef(item, ctx);
+        });
+        var extraKeys = Object.keys(value.x);
+        for (var e = 0; e < extraKeys.length; e++) {
+          cpSet(array, extraKeys[e], cpDecodeRef(value.x[extraKeys[e]], ctx));
+        }
+        return array;
+      }
       case 'M':
         return new Map(value.v.map(function (pair) {
           return [cpDecodeRef(pair[0], ctx), cpDecodeRef(pair[1], ctx)];

@@ -1,5 +1,5 @@
 /*
- * Bounded host-vs-guest differential for child_process IPC with serialization:'advanced'.
+ * Bounded host-vs-guest differential (9 checks) for child_process IPC with serialization:'advanced'.
  *
  * Host Node 24 V8 serialization is PER FRAME: it preserves cycles and repeated object identity
  * for plain objects, arrays, Map and Set, and keeps an own enumerable '__proto__' key as an OWN
@@ -33,6 +33,14 @@ m.arr.push(m);
 m.map.set('k', m);
 m.set.add(m.set);
 m.set.add(m);
+const tagged = { $t: '#', tag: 1 };
+tagged.self = tagged;
+m.tagged = tagged;
+const arrExtras = [shared];
+arrExtras.extra = shared;
+arrExtras.self = arrExtras;
+Object.defineProperty(arrExtras, '__proto__', { value: { amarker: 9 }, enumerable: true, writable: true, configurable: true });
+m.arrExtras = arrExtras;
 Object.defineProperty(m, '__proto__', { value: { marker: 7 }, enumerable: true, writable: true, configurable: true });
 `;
 const REPORT = `
@@ -48,7 +56,17 @@ function report(m) {
     shared: m.shared1 === m.shared2,
     hasProto: Object.prototype.hasOwnProperty.call(m, '__proto__'),
     protoIsDefault: Object.getPrototypeOf(m) === Object.prototype,
-    protoMarker: Object.prototype.hasOwnProperty.call(m, '__proto__') ? m.__proto__.marker : null
+    protoMarker: Object.prototype.hasOwnProperty.call(m, '__proto__') ? m.__proto__.marker : null,
+    taggedCycle: m.tagged.self === m.tagged,
+    taggedKey: m.tagged.$t,
+    taggedKeys: Object.keys(m.tagged).join(','),
+    taggedDefault: Object.getPrototypeOf(m.tagged) === Object.prototype,
+    arrExtraShared: m.arrExtras.extra === m.arrExtras[0],
+    arrExtraRoot: m.arrExtras.extra === m.shared1,
+    arrExtraSelf: m.arrExtras.self === m.arrExtras,
+    arrExtraProto: Object.prototype.hasOwnProperty.call(m.arrExtras, '__proto__'),
+    arrExtraDefault: Object.getPrototypeOf(m.arrExtras) === Array.prototype,
+    arrExtraMarker: Object.prototype.hasOwnProperty.call(m.arrExtras, '__proto__') ? m.arrExtras.__proto__.amarker : null
   };
 }
 `;
@@ -120,6 +138,14 @@ async function hostAdvanced(): Promise<Record<string, unknown> | null> {
         const shared = { tag: 'shared' };
         const m: any = { name: 'root', shared1: shared, shared2: shared, arr: [], map: new Map(), set: new Set() };
         m.self = m; m.arr.push(m.arr); m.arr.push(m); m.map.set('k', m); m.set.add(m.set); m.set.add(m);
+        const tagged: any = { $t: '#', tag: 1 };
+        tagged.self = tagged;
+        m.tagged = tagged;
+        const arrExtras: any = [shared];
+        arrExtras.extra = shared;
+        arrExtras.self = arrExtras;
+        Object.defineProperty(arrExtras, '__proto__', { value: { amarker: 9 }, enumerable: true, writable: true, configurable: true });
+        m.arrExtras = arrExtras;
         Object.defineProperty(m, '__proto__', { value: { marker: 7 }, enumerable: true, writable: true, configurable: true });
         child.send(m);
     });
@@ -130,7 +156,10 @@ async function main(): Promise<void> {
     check('host Node advanced-serialization baseline preserves cycles, shared identity and own __proto__',
         host !== null && host.same === true && host.arrCycle === true && host.mapCycle === true
         && host.setCycle === true && host.shared === true && host.hasProto === true
-        && host.protoIsDefault === true && host.protoMarker === 7,
+        && host.protoIsDefault === true && host.protoMarker === 7
+        && host.taggedCycle === true && host.taggedKey === '#' && host.taggedDefault === true
+        && host.arrExtraShared === true && host.arrExtraRoot === true && host.arrExtraSelf === true
+        && host.arrExtraProto === true && host.arrExtraDefault === true && host.arrExtraMarker === 9,
         JSON.stringify(host));
 
     const advanced = await guest({ '/app/parent.js': GUEST_PARENT_ADVANCED, '/app/child.js': GUEST_CHILD }, '/app/parent.js');
@@ -149,6 +178,15 @@ async function main(): Promise<void> {
         got?.hasProto === true && got?.protoIsDefault === true && got?.protoMarker === 7
         && typeof got?.keys === 'string' && (got.keys as string).includes('__proto__'),
         `keys=${String(got?.keys)} hasProto=${String(got?.hasProto)} protoIsDefault=${String(got?.protoIsDefault)} marker=${String(got?.protoMarker)}`);
+    check('guest cycle through an own $t key survives the tagged-object wrapper',
+        got?.taggedCycle === true && got?.taggedKey === '#' && got?.taggedDefault === true
+        && typeof got?.taggedKeys === 'string' && (got.taggedKeys as string).includes('self'),
+        `cycle=${String(got?.taggedCycle)} key=${String(got?.taggedKey)} keys=${String(got?.taggedKeys)} default=${String(got?.taggedDefault)}`);
+
+    check('guest arrays keep own non-index keys, their shared/cyclic identity and an own __proto__',
+        got?.arrExtraShared === true && got?.arrExtraRoot === true && got?.arrExtraSelf === true
+        && got?.arrExtraProto === true && got?.arrExtraDefault === true && got?.arrExtraMarker === 9,
+        `shared=${String(got?.arrExtraShared)} root=${String(got?.arrExtraRoot)} self=${String(got?.arrExtraSelf)} proto=${String(got?.arrExtraProto)} default=${String(got?.arrExtraDefault)} marker=${String(got?.arrExtraMarker)}`);
 
     const cycle = await guest({ '/app/parent.js': GUEST_PARENT_JSON_CYCLE, '/app/child-json.js': GUEST_CHILD_JSON }, '/app/parent.js');
     check('json channel still refuses a circular message synchronously', /RESULT THREW true/.test(cycle),

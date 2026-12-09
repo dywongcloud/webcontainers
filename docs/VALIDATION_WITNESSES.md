@@ -1888,11 +1888,13 @@ claim. The deliberate top-level `toJSON()`-returning-undefined json-channel dive
 unchanged. `src/generated/worker-code.ts` and `dist` were rebuilt in two steps from one
 revision with `settleIO=1` before any JIT witness, per AGENTS.md's stale-bundle trap.
 
-Verbatim witness lines: `check-child-ipc-advanced.mts` 8/8 (`CHECKS 8 / 8 passed`,
+Verbatim witness lines: `check-child-ipc-advanced.mts` 10/10 (`CHECKS 10 / 10 passed`,
 `VERDICT ADVANCED_IPC_PARITY_GREEN`, `guest advanced IPC agrees with the host baseline field for
 field -- host={"keys":"name,shared1,shared2,arr,map,set,self,__proto__","same":true,...}`,
 `guest cycle identity: self, array, Map and Set back-references resolve to the same objects`,
-`guest own __proto__ key survives as an OWN key with the default prototype unchanged`, `json
+`guest own __proto__ key survives as an OWN key with the default prototype unchanged`, `guest cycle through an own $t key survives the tagged-object wrapper`,
+`guest arrays keep own non-index keys, their shared/cyclic identity and an own __proto__`,
+`json
 channel still refuses a circular message synchronously`, `json channel still delivers an ordinary
 Date/Uint8Array message`). A path-dependent generated-header issue found along the way is also
 closed: `build-napi-guest.mjs` now labels external metafile inputs by their path under the last
@@ -1900,9 +1902,9 @@ closed: `build-napi-guest.mjs` now labels external metafile inputs by their path
 is current both in the implementation tree and through a symlink at a different path depth
 (`deep_check=0`, no out-of-date lines); four regenerated headers changed, no bundle payload did.
 Control on the UNFIXED published tree `c1e27ae` with the SAME advanced-IPC script:
-`CHECKS 3 / 8 passed` and `CHECK FAIL guest advanced IPC returns a full report without aborting
+`CHECKS 3 / 10 passed` and `CHECK FAIL guest advanced IPC returns a full report without aborting
 the VM -- done=false result=null`; the temporary control copy was removed. Gate: 40 suites, new
-floor 8.
+floor 10.
 
 Complete stdout of `node scripts/check-uplink-gate.mjs` on the implementation tree:
 
@@ -1928,7 +1930,7 @@ PASS check-ipv6-udx exit=0 pass=30 (floor 30) fail=0 held=0
 PASS check-gateway-relay exit=0 pass=62 (floor 62) fail=0 held=0
 PASS check-uplink-ice exit=0 pass=37 (floor 37) fail=0 held=0
 PASS check-next-runtime exit=0 pass=53 (floor 53) fail=0 held=0
-PASS check-child-ipc-advanced exit=0 pass=8 (floor 8) fail=0 held=0
+PASS check-child-ipc-advanced exit=0 pass=10 (floor 10) fail=0 held=0
 PASS check-quic-present exit=0 pass=12 (floor 12) fail=0 held=0
 PASS check-tls12-handshake exit=0 pass=20 (floor 20) fail=0 held=0
 PASS check-gateway-fetch-stream exit=0 pass=37 (floor 37) fail=0 held=0
@@ -1950,6 +1952,16 @@ PASS check-tls-fallback exit=0 pass=3 (floor 3) fail=0 held=0
 uplink gate: 40 suites, 0 failed, 0 held
 all uplink checks ran and passed
 ```
+
+A final 3-refuter panel `wf_ca927219-fa2` over the clean published clone returned 1/3 REFUTED
+(parity lens) and `survives=true` with one bounded must-fix: `Array.prototype.map` dropped an
+array's own enumerable non-index keys, which host Node 24.15 advanced serialization preserves.
+The `{$t:'A', v, x}` array shape now carries encoded indices plus encoded extra own keys, decoded
+into the SAME pre-registered shell; the tenth shipped check witnesses `shared=true root=true
+self=true proto=true default=true marker=9`. The design swarm's must-fixes (identity-keyed `Map`,
+shell-first registration, a shape-aware in-place fill, the `$t`-owning cycle case and a concrete
+floor) are also closed by the 9th and 10th checks and the `9/9` then `10/10` witnesses; a
+`3 / 10` control on `c1e27ae` still aborts the VM.
 
 Claim ceilings: frame-scoped identity for plain objects, arrays, Map and Set within ONE IPC frame,
 witnessed Node-hosted JIT against host Node 24.15; NOT full structured-clone parity (Date, views,

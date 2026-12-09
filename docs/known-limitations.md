@@ -34,7 +34,7 @@ edge-state suite and the full ceilings.
 ## W30: advanced-IPC identity shipped, and what remains held
 
 W30 closes W29's `cpEncode` cycle guard with a frame-scoped reference table plus own
-`__proto__` writes, witnessed by an 8-check host-vs-guest differential and a failing control on
+`__proto__` writes, witnessed by an 10-check host-vs-guest differential and a failing control on
 the unfixed tree. HELD: full structured-clone identity for Date, typed arrays, ArrayBuffer,
 SharedArrayBuffer and MessagePort; symbol keys, getters, proxies and custom prototypes; the
 deliberate top-level `toJSON()`-returning-undefined json-channel divergence; a real-Chrome

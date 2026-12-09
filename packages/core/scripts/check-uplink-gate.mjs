@@ -48,7 +48,7 @@ const SUITES = [
     /* The Next 16 webpack/async-lowering runtime guard: ALS across await, timers, font shim, turbopack.rules. */
     { name: 'check-next-runtime', cwd: root, script: 'scripts/check-next-runtime.mts', floor: 53, env: {} },
     /* Host-vs-guest differential for advanced child_process IPC cycles, shared identity and own __proto__. */
-    { name: 'check-child-ipc-advanced', cwd: root, script: 'scripts/check-child-ipc-advanced.mts', floor: 8, env: {} },
+    { name: 'check-child-ipc-advanced', cwd: root, script: 'scripts/check-child-ipc-advanced.mts', floor: 10, env: {} },
     /* QUIC v1 / HTTP/3 in-container loopback reachability; no browser or external UDP. */
     { name: 'check-quic-present', cwd: root, script: 'scripts/check-quic-present.mts', floor: 12, env: {} },
     /* Opt-in TLS 1.2 client subset against a local TLSv1.2-pinned server; default stays TLS 1.3. */
