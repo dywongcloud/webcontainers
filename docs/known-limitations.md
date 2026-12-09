@@ -31,6 +31,10 @@ has no congestion control, retransmission, IPv6 or name resolution (IP literals 
 See `docs/VALIDATION_WITNESSES.md` W22 for the 26-check in-container witness, the 5-check
 edge-state suite and the full ceilings.
 
+## W27: what the end-to-end ceiling attempts established
+
+A live public-DHT rendezvous attempt (host native peer + guest, both with default public bootstrap, same topic) produced `HOST_ANNOUNCED=true`, guest `JOINED`/`FLUSHED`, 16 public UDP associations and 77 responses but NO `connection` event or encrypted payload. A real CI workflow now yields a green GitHub Actions run (`48223982876`); a headful Chrome page loaded `:5173` with the Vite `--force` rebuild. A third-party public/mainnet peer connection, holepunching/NAT traversal, TURN, ICE, blind relay, an IPv6 UDX stream and the >=95% corpus gate remain HELD with the exact causes in `docs/VALIDATION_WITNESSES.md` W27: no stable NAT-mapped endpoint, a fresh gateway port per destination, port-equality failures against `remoteAddress()`, no allocation/permission/channel frames, a `relay_to` no-op, IPv4-only dht-rpc peer encoding, and no corpus.
+
 ## W26: one live public-internet test
 
 A bounded live run against public STUN, public DNS and the real HyperDHT bootstrap literal

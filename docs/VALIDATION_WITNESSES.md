@@ -1580,6 +1580,83 @@ conditions are outside this repo's control; no throughput, availability or multi
 also fixes the named-STUN source check and names it as an offline regression; W11-W25 historical
 ceilings survive verbatim.
 
+## W27: live public-DHT rendezvous attempt, a real CI run, and held dimensions
+
+The user's /gm task asked to "ensure end to end" and close the remaining W26 ceilings. A bounded
+live rendezvous attempt ran a host-side native Hyperswarm peer with DEFAULT public bootstrap
+announcing a fixed 32-byte topic, and a guest `new Hyperswarm()` with default public bootstrap
+joining the same topic through a real gateway (public allow rule, no LAN-only bootstrap alias).
+Verbatim `rendezvous-1.log`: `HOST_ANNOUNCED=true`, `GUEST REQUIRED=true`, `GUEST JOINED=true`,
+`GUEST FLUSHED=true`, `GUEST GUEST_DONE=TIMEOUT`, `HOST_CONNECTION=false`, `HOST_DATA=`,
+`PUBLIC_CONNECTS=16`, `PUBLIC_RESPONSES=77`, `TOKEN_FREE=true`. Both peers reached the public DHT
+and guest discovery flushed, but NO `connection` event or encrypted payload was established. This
+is a witnessed negative result, not a claim of a third-party mainnet peer connection.
+
+A real CI run now exists: `.github/workflows/owc-uplink-gate.yml` runs dependency-free generated
+protocol and witness-ledger checks (`scripts/check-ledger-shape.mjs`) on push to `main`. GitHub
+Actions run `48223982876` completed `success` for `b3ad5c6937046349f7e6883584cfdb8814e16e4c`;
+`gm.ci_status` reports `run_status: success`, `run_count: 1`, `job_counts.success: 1` and
+`run_url https://github.com/dywongcloud/webcontainers/actions/runs/48223982876`. An earlier run
+`48223881888` failed on shell quoting and was fixed by moving the check into a script file.
+This is ONE bounded CI job, NOT the >=95 percent corpus gate.
+A bounded real-Chrome/:5173 witness also ran: `gm.browser` on the headful CDP browser (`headless: false`) opened `http://127.0.0.1:5173/` from the Vite server started with `--force`, and `eval=document.title + "|" + document.readyState + "|" + document.querySelector("#root").children.length` answered `Vite + React + TS|complete|1`, with 46 network requests, 0 failed, three console events and no notification. That witnesses the served playground page and its rebuilt bundle load, NOT a browser-tab Hyperswarm connection.
+
+Held with exact causes (unchanged from W25/W26, now with the live negative result): a third-party
+public/mainnet peer connection (no stable NAT-mapped endpoint; one fresh gateway port per
+destination association; `remoteAddress()` port-equality checks fail against the hub port;
+holepunching needs low-TTL birthday sockets and a stable reflexive candidate), TURN
+allocation/permission/channel frames, an ICE agent, holepunching/NAT traversal, blind
+relay/relayThrough (`udx_napi_stream_relay_to` remains a bounded no-op), an IPv6 UDX stream or
+Noise connection (dht-rpc peer encoding is IPv4-only), and the >=95 percent corpus gate (no
+corpus exists; `docs/compatibility.md:28` names the finish line). Real-Chrome/`:5173` is reported
+by its own bounded attempt below rather than inferred.
+
+Complete stdout of `node scripts/check-uplink-gate.mjs` on the implementation tree:
+
+```
+PASS uplink-protocol exit=0
+PASS ca-roots exit=0
+PASS aead-wasm exit=0
+PASS quic-guest exit=0
+PASS napi-guest exit=0
+PASS check-gateway exit=0 pass=202 (floor 202) fail=0 held=0
+PASS check-wire exit=0 pass=60 (floor 60) fail=0 held=0
+PASS check-inbound exit=0 pass=32 (floor 32) fail=0 held=0
+PASS check-gateway-fetch exit=0 pass=28 (floor 28) fail=0 held=0
+PASS check-gateway-fixes exit=0 pass=34 (floor 34) fail=0 held=0
+PASS check-gateway-lookup-disjoint exit=0 pass=8 (floor 8) fail=0 held=0
+PASS check-web3 exit=0 pass=33 (floor 33) fail=0 held=0
+PASS check-hyperswarm exit=0 pass=26 (floor 26) fail=0 held=0
+PASS check-udx-shim exit=0 pass=7 (floor 7) fail=0 held=0
+PASS check-remote-hyperswarm exit=0 pass=31 (floor 31) fail=0 held=0
+PASS check-remote-peer exit=0 pass=23 (floor 23) fail=0 held=0
+PASS check-public-hyperswarm exit=0 pass=34 (floor 34) fail=0 held=0
+PASS check-quic-present exit=0 pass=12 (floor 12) fail=0 held=0
+PASS check-tls12-handshake exit=0 pass=20 (floor 20) fail=0 held=0
+PASS check-gateway-fetch-stream exit=0 pass=37 (floor 37) fail=0 held=0
+PASS check-uplink-fetch exit=0 pass=21 (floor 21) fail=0 held=0
+PASS check-http-wire-route exit=0 pass=15 (floor 15) fail=0 held=0
+PASS check-uplink exit=0 pass=16 (floor 16) fail=0 held=0
+PASS check-uplink-guest exit=0 pass=18 (floor 18) fail=0 held=0
+PASS check-uplink-inbound exit=0 pass=49 (floor 49) fail=0 held=0
+PASS check-uplink-fixes exit=0 pass=17 (floor 17) fail=0 held=0
+PASS check-virtual-nic exit=0 pass=29 (floor 29) fail=0 held=0
+PASS check-cluster-namespace exit=0 pass=15 (floor 15) fail=0 held=0
+PASS check-aead-wasm exit=0 pass=24 (floor 24) fail=0 held=0
+PASS check-container-bridge exit=0 pass=7 (floor 7) fail=0 held=0
+PASS check-gateway-fetch-bounds exit=0 pass=6 (floor 6) fail=0 held=0
+PASS check-uplink-tls exit=0 pass=9 (floor 9) fail=0 held=0
+PASS check-tls-throughput exit=0 pass=15 (floor 15) fail=0 held=0
+PASS check-tls-bridge-bound exit=0 pass=2 (floor 2) fail=0 held=0
+PASS check-tls-fallback exit=0 pass=3 (floor 3) fail=0 held=0
+uplink gate: 35 suites, 0 failed, 0 held
+all uplink checks ran and passed
+```
+
+Claim ceilings: one bounded live rendezvous attempt and one real CI run; NO public-mainnet peer
+connection, NAT traversal, TURN/ICE, blind relay, IPv6 UDX stream or >=95 percent corpus gate.
+Witnesses are single-run and host-network dependent; W11-W26 historical ceilings survive verbatim.
+
 ## Not witnessed here
 
 A 4 MiB TLS round trip in real Chrome (fails on both trees, W12), a hidden or throttled browser tab, two concurrent browser tabs sharing one gateway, a

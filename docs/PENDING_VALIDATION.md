@@ -9,7 +9,7 @@ no-reload witness for a gateway-ONLY restart: its page origin is a harness-only 
 it does NOT cover restarting the published Vite plugin. W2's browser runs used a stale worker
 bundle through two wrong workspace links; W9 is the corrected-bundle re-run to cite.
 
-Witnesses: W1 `node scripts/check-uplink-gate.mjs` (35 suites from W26, default offline; W13 quotes the earlier 22-suite and W17 the 24-suite stdout verbatim; one `OWC_LIVE=1` run of the 22-suite gate was green on this host but its stdout is NOT quoted in this ledger);
+Witnesses: W1 `node scripts/check-uplink-gate.mjs` (35 suites from W27, default offline; W13 quotes the earlier 22-suite and W17 the 24-suite stdout verbatim; one `OWC_LIVE=1` run of the 22-suite gate was green on this host but its stdout is NOT quoted in this ledger);
 W2 real Chrome on :5173 (PG_OK, REDIS_OK, DENIED, TLS_OK, REST_OK, EXPOSE :3000, host-side 200, /info 421; pre-link-correction bundle);
 W3 `check-container-bridge.mts` (container.expose + gateway restart with a new token in a Node-hosted container);
 W4 `tsc --noEmit` for gateway, core, api, playground app and playground node;
@@ -35,6 +35,7 @@ W23 remote hyperswarm: `check-remote-hyperswarm.mts` (31 checks), the policy-jud
 W24 remote peer: `check-remote-peer.mts` (23 checks), native UDX wire + libsodium secretstream in the guest shims, gateway inbound-source re-judgment, committed host-side native addon fixtures, and a witnessed encrypted guest<->remote native Hyperswarm connection with a two-way payload, plus the recursive agent swarm `wf_215f4943-f25`.
 W25 public simulation: `check-public-hyperswarm.mts` (33 checks), gateway STUN reflexive discovery, IPv6 UDP6 association, public-bootstrap DNS alias, three native peers, reverse proxy, and the orient swarm `wf_c06e3214-3b8`.
 W26 live internet: bounded public STUN/DNS/bootstrap test (`live-3.log`), named-STUN resolution fix with an offline regression (`check-public-hyperswarm.mts` 34 checks), and the W26 live-test ceilings.
+W27 ceilings: bounded public-DHT rendezvous attempt (`rendezvous-1.log`, no connection event), real CI run `48223982876` with the `.github/workflows/owc-uplink-gate.yml` workflow, headful Chrome `:5173` page witness, and exact held-item causes.
 
 ## Changed files
 
@@ -336,6 +337,14 @@ whole-tree `check-staged-secrets.mjs` certification against `17d750a` passes on 
 - `packages/core/scripts/check-public-hyperswarm.mts` | test-w25-over-the-public-internet | W26 named-STUN regression (34 checks)
 - `packages/core/scripts/check-uplink-gate.mjs` | test-w25-over-the-public-internet | W26 floor 34
 - `packages/gateway/src/udp.ts` | test-w25-over-the-public-internet | W26 resolved STUN source check
+
+## W27 CI + ceiling files (close-remaining-end-to-end-public-peer-and-infrastructure-ceilin)
+
+- `docs/PENDING_VALIDATION.md` | close-remaining-end-to-end-public-peer-and-infrastructure-ceilin | W1/W27 witness lines + ledger
+- `docs/VALIDATION_WITNESSES.md` | close-remaining-end-to-end-public-peer-and-infrastructure-ceilin | W27 verbatim rendezvous/CI/Chrome witnesses + gate fence + held causes
+- `docs/known-limitations.md` | close-remaining-end-to-end-public-peer-and-infrastructure-ceilin | W27 held dimensions
+- `.github/workflows/owc-uplink-gate.yml` | close-remaining-end-to-end-public-peer-and-infrastructure-ceilin | W27 real CI workflow (run 48223982876)
+- `scripts/check-ledger-shape.mjs` | close-remaining-end-to-end-public-peer-and-infrastructure-ceilin | W27 dependency-free CI check
 
 ## Out of reach (held, not rows)
 
