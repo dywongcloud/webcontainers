@@ -176,7 +176,17 @@ W24 also restores this page: published `c633289` had accidentally replaced `docs
 with the W23 commit message text; the W22/W23/W24 run records above are reconstructed from the
 parent tree and the witnessed run ids.
 
+## W25 run record
+
+`wf_c06e3214-3b8` ran five read-only orient lanes (NAT traversal, STUN/ICE design, public
+bootstrap, multiple peers/IPv6, witness) plus a rank derivation. It chose the host-simulated
+remote-route slice as the smallest honest increment, graded all eight requested dimensions and
+named TURN, holepunching and blind relay as held with exact causes. The main thread implemented
+the gateway STUN discovery, IPv6 bind, association cap and the 31-check offline witness.
+Final three-refuter + judge panel: final three-refuter + judge panel `wf_198f1317-ec2` KILLED the frozen first revision (3/3 REFUTED, `survives=false`) with must-fixes on the STUN IPv6 XOR mask, message-type/source checks and teardown, the reverse-proxy witness, vacuous checks, and unfilled gate/panel evidence; all are closed on this tree with two byte-level IPv6 STUN regressions, a real HTTP/WS forwarding proxy and the verbatim gate fence..
+
 ## Claim ceiling
+
 
 
 

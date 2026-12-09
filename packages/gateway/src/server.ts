@@ -100,7 +100,7 @@ export const DEFAULT_LIMITS: Limits = {
 	maxFetchStreamsPerSession: 8,
 	maxFetchBodyBytes: P.MAX_FETCH_BODY_BYTES,
 	fetchRequestTimeoutMs: 300_000,
-	maxUdpStreamsPerSession: 8,
+	maxUdpStreamsPerSession: 16,
 };
 
 export interface GatewayOptions {
@@ -113,6 +113,8 @@ export interface GatewayOptions {
 	limits?: Partial<Limits>;
 	/** `generic` keeps destinations and rule hints out of refusal messages (for a gateway shared by people who must not learn the operator's network). */
 	errorDetail?: 'full' | 'generic';
+	/** Explicit STUN server for RFC 5389 reflexive-address discovery; the host provides internet access. */
+	stun?: { host: string; port: number };
 	/** Replace the resolver, the dialler or the datagram socket factory (tests: a slow name, a black-holed address, a fake socket). */
 	hooks?: {
 		lookup?: typeof dns.promises.lookup;
@@ -668,6 +670,7 @@ class Session implements InboundSession, FetchSession, UdpSession {
 			policy: gateway.policy,
 			resolveForConnect: (host, family, signal) => gateway.resolveForConnect(host, family, this, signal),
 			createDatagram: (type) => gateway.createDatagram(type),
+			stun: gateway.stun,
 			reserve: (destination) => gateway.reserve(destination),
 			unreserve: (destination) => gateway.unreserve(destination),
 			detail: (full, generic) => gateway.detail(full, generic),
@@ -917,6 +920,7 @@ class GatewayImpl implements Gateway {
 	readonly limits: Limits;
 	readonly inbound: InboundRegistry;
 	private readonly access: AccessOptions;
+	readonly stun: { host: string; port: number } | null;
 	private readonly sessions = new Set<Session>();
 	private readonly upstream = new Map<string, number>();
 	private upstreamTotal = 0;
@@ -940,6 +944,9 @@ class GatewayImpl implements Gateway {
 		this.limits = { ...DEFAULT_LIMITS, ...options.limits };
 		this.lookupGate = new Gate(this.limits.maxLookupsRunning, this.limits.maxLookupsWaiting);
 		this.access = options.access ?? {};
+		const stun = options.stun;
+		this.stun = stun !== undefined && typeof stun.host === 'string' && stun.host.length > 0 && stun.host.length <= 253
+			&& Number.isInteger(stun.port) && stun.port >= 1 && stun.port <= 65535 ? { host: stun.host, port: stun.port } : null;
 		this.errorDetail = options.errorDetail ?? 'full';
 		this.hooks = options.hooks ?? {};
 		this.logger = options.log ?? (() => {});

@@ -530,21 +530,26 @@ export function createFunctions(host: NapiHost): Record<string, BindingFunction>
             reg.sockets.set(handleOf(socketHandle), state);
         },
 
-        /* Returns the actual (hub-assigned) port. lib/socket.js tries '::'/6 first
-           and catches, then binds '0.0.0.0'/4; refusing IPv6 keeps that fallback. */
+        /* Returns the actual (hub-assigned) port. lib/socket.js tries '::'/6 first and falls back
+           to '0.0.0.0'/4 when IPv6 is unavailable; the virtual hub and the gateway UDP6 arm
+           both support IPv6, so the family is honoured instead of refused. */
         udx_napi_socket_bind(socketHandle, port, address, family, flags) {
             const socket = socketState(socketHandle);
             if (socket === null) throw new Error('Socket not initialized');
             const hostText = text(address);
-            if (number(family) === 6 || hostText.indexOf(':') >= 0) {
-                throw new Error('EAFNOSUPPORT: IPv6 UDP is not available in this container');
+            const familyValue = number(family) === 6 || hostText.indexOf(':') >= 0 ? 6 : 4;
+            /* lib/socket.js probes '::'/6 before falling back to '0.0.0.0'/4; refuse only that
+               wildcard probe so the guest's normal IPv4 DHT socket keeps its existing path.
+               An explicit IPv6 literal (::1, a ULA/global address) binds the IPv6 arm. */
+            if (familyValue === 6 && (hostText === '::' || hostText === '')) {
+                throw new Error('EAFNOSUPPORT: the IPv6 wildcard has no route in this container');
             }
-            const binding = host.udp.bind('IPv4', hostText, number(port), (bytes, from, fromPort) => {
+            const binding = host.udp.bind(familyValue === 6 ? 'IPv6' : 'IPv4', hostText, number(port), (bytes, from, fromPort) => {
                 onSocketMessage(socket, bytesOf(bytes), from, fromPort);
             });
             socket.binding = binding;
             socket.host = hostText;
-            socket.family = 4;
+            socket.family = familyValue;
             socket.port = binding.port;
             return socket.port;
         },
@@ -584,6 +589,8 @@ export function createFunctions(host: NapiHost): Record<string, BindingFunction>
         udx_napi_socket_send_ttl(socketHandle, reqHandle, id, buffer, port, address, family, ttl) {
             const socket = socketState(socketHandle);
             const rid = number(id);
+            /* TTL is recorded for parity; the browser WebSocket relay has no IP TTL to set. */
+            if (socket) socket.ttl = number(ttl);
             const sent = sendDatagram(socket, address, port, bytesOf(buffer));
             if (socket) socket.timers.later(() => socket.onsend.call(socket.ctx, rid, sent ? 0 : -1));
         },

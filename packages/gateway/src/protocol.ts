@@ -217,6 +217,8 @@ export interface UdpOpened {
 	address: string;
 	port: number;
 	family: 4 | 6;
+	/** STUN-discovered public reflexive endpoint, when the operator configured a STUN server. */
+	reflexive?: { address: string; port: number; family: 4 | 6 };
 }
 
 /** UDP_FROM payload: u16 remote port (LE) | u8 address length | utf8 address | one datagram. */

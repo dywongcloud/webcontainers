@@ -31,6 +31,21 @@ has no congestion control, retransmission, IPv6 or name resolution (IP literals 
 See `docs/VALIDATION_WITNESSES.md` W22 for the 26-check in-container witness, the 5-check
 edge-state suite and the full ceilings.
 
+## W25: host-provided internet simulation, and the held public dimensions
+
+W25 adds operator-supplied STUN reflexive discovery (`GatewayOptions.stun`, RFC 5389
+XOR-MAPPED-ADDRESS in `UdpOpened.reflexive`), an explicit IPv6 UDP bind in the guest UDX shim,
+16 UDP associations per session, and an offline host-provided simulation with three native peers,
+a public-bootstrap DNS alias, an HTTP/WS reverse proxy and a `udp6` round trip. A real host
+supplying internet access and reverse proxying is ASSUMED in deployment, not witnessed by the
+offline gate. HELD with cause: a TURN allocation/permission/channel implementation (no such
+wire frames), holepunching/NAT traversal (no IP TTL crosses the browser WebSocket,
+`BIRTHDAY_SOCKETS` 256 vs 16 associations, only loopback interface events, fresh gateway port
+per destination, `remoteAddress()` port-equality checks fail against the hub port), blind
+relay/relayThrough (`udx_napi_stream_relay_to` is a bounded no-op), an ICE agent, live public
+bootstrap/mainnet peers, and an IPv6 UDX stream or Noise connection (dht-rpc peer encoding is
+IPv4-only). See `docs/VALIDATION_WITNESSES.md` W25 for the eight dimension grades.
+
 ## W24: a real encrypted connection to a remote native Hyperswarm peer
 
 W24 makes the guest's `udx-native` shim emit the real libudx packet format and the sodium shim

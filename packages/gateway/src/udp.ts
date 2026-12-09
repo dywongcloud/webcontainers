@@ -11,6 +11,7 @@
  */
 import type { RemoteInfo, Socket as DgramSocket } from 'node:dgram';
 import { isIP } from 'node:net';
+import { randomFillSync } from 'node:crypto';
 import { CreditBatcher } from './inbound.js';
 import { classifyAddress, type Candidate, type Policy } from './policy.js';
 import * as P from './protocol.js';
@@ -25,6 +26,8 @@ export interface UdpDeps {
 	/** Resolves the name with THIS session's lookup owner, once per association. */
 	resolveForConnect(host: string, family: 4 | 6, signal?: AbortSignal): Promise<Candidate[]>;
 	createDatagram(type: 'udp4' | 'udp6'): DgramSocket;
+	/** Operator-supplied STUN server, or null when no reflexive discovery is configured. */
+	readonly stun: { host: string; port: number } | null;
 	reserve(destination: string): boolean;
 	unreserve(destination: string): void;
 	/** Masks error text the container may see. */
@@ -78,6 +81,84 @@ function reasonOf(error: unknown): number {
 		case 'EINVAL': return P.Reason.BadRequest;
 		default: return P.Reason.NetworkError;
 	}
+}
+
+const STUN_COOKIE = 0x2112a442;
+const STUN_BINDING_REQUEST = 0x0001;
+const STUN_XOR_MAPPED_ADDRESS = 0x0020;
+const STUN_TIMEOUT_MS = 1500;
+
+/** RFC 5389 Binding Request: 20-byte header (type, length, magic cookie, transaction id). */
+function stunRequest(id: Uint8Array): Uint8Array {
+	const out = new Uint8Array(20);
+	const view = new DataView(out.buffer);
+	view.setUint16(0, STUN_BINDING_REQUEST);
+	view.setUint16(2, 0);
+	view.setUint32(4, STUN_COOKIE);
+	out.set(id, 8);
+	return out;
+}
+
+/** Reads XOR-MAPPED-ADDRESS (0x0020), the only attribute this bounded client needs. */
+export function stunReflexive(bytes: Uint8Array, id: Uint8Array): P.UdpOpened['reflexive'] | null {
+	if (bytes.length < 20) return null;
+	const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+	if (view.getUint16(0) !== 0x0101 || view.getUint32(4) !== STUN_COOKIE) return null;
+	if (view.getUint16(2) + 20 > bytes.length) return null;
+	for (let i = 0; i < 12; i++) if (bytes[8 + i] !== id[i]) return null;
+	let at = 20;
+	while (at + 4 <= bytes.length) {
+		const type = view.getUint16(at);
+		const size = view.getUint16(at + 2);
+		const value = at + 4;
+		if (value + size > bytes.length) return null;
+		if (type === STUN_XOR_MAPPED_ADDRESS && size >= 8) {
+			const family = bytes[value + 1] === 0x02 ? 6 : bytes[value + 1] === 0x01 ? 4 : 0;
+			if (family === 0) return null;
+			const port = view.getUint16(value + 2) ^ (STUN_COOKIE >>> 16);
+			const length = family === 4 ? 4 : 16;
+			if (size < 4 + length) return null;
+			/* RFC 5389 15.2: IPv4 XORs with the magic cookie, IPv6 with cookie || transaction id. */
+			const mask = new Uint8Array(16);
+			mask.set([0x21, 0x12, 0xa4, 0x42], 0);
+			mask.set(id, 4);
+			const address = new Uint8Array(length);
+			for (let i = 0; i < length; i++) address[i] = bytes[value + 4 + i] ^ mask[i];
+			const text = family === 4
+				? [...address].join('.')
+				: [...address].reduce((parts, _, i) => (i % 2 === 0 ? [...parts, ((address[i] << 8) | address[i + 1]).toString(16)] : parts), [] as string[]).join(':');
+			return { address: text, port, family };
+		}
+		at = value + size + ((4 - (size % 4)) % 4);
+	}
+	return null;
+}
+
+/** One bounded STUN exchange on the association's own socket; the signal cancels its timer on destroy. */
+function discoverReflexive(socket: DgramSocket, stun: { host: string; port: number }, signal: AbortSignal): Promise<P.UdpOpened['reflexive']> {
+	return new Promise((resolve) => {
+		const id = new Uint8Array(12);
+		randomFillSync(id);
+		const done = (value: P.UdpOpened['reflexive']) => {
+			clearTimeout(timer);
+			socket.off('message', onMessage);
+			signal.removeEventListener('abort', onAbort);
+			resolve(value);
+		};
+		const onAbort = () => done(undefined);
+		/* The reflexive answer is DATA, but it must come from the operator's STUN endpoint. */
+		const onMessage = (bytes: Uint8Array, rinfo: RemoteInfo) => {
+			if (rinfo.port !== stun.port || !sameAddress(rinfo.address, stun.host)) return;
+			const found = stunReflexive(bytes, id);
+			if (found !== null) done(found);
+		};
+		const timer = setTimeout(() => done(undefined), STUN_TIMEOUT_MS);
+		signal.addEventListener('abort', onAbort, { once: true });
+		socket.on('message', onMessage);
+		if (signal.aborted) return done(undefined);
+		try { socket.send(stunRequest(id), stun.port, stun.host); }
+		catch { done(undefined); }
+	});
 }
 
 export class UdpStream implements Stream {
@@ -143,7 +224,13 @@ export class UdpStream implements Stream {
 			socket.on('error', (error: Error) => this.onError(error));
 			socket.on('message', (bytes: Uint8Array, rinfo: RemoteInfo) => this.onDatagram(bytes, rinfo));
 			const info = socket.address();
+			const reflexive = deps.stun !== null ? await discoverReflexive(socket, deps.stun, this.abort.signal) : undefined;
+			if (this.isClosed()) return;
 			const opened: P.UdpOpened = { address: info.address, port: info.port, family };
+			if (reflexive !== undefined) {
+				opened.reflexive = reflexive;
+				this.session.log({ event: 'stun-reflexive', session: this.session.id, stream: this.id, address: reflexive.address, port: reflexive.port, family: reflexive.family });
+			}
 			this.state = 'open';
 			this.session.send(P.Type.UdpOpened, this.id, JSON.stringify(opened));
 			this.session.log({ event: 'udp-connect', session: this.session.id, stream: this.id, host, port, address: target.address, family, localPort: opened.port });
@@ -239,6 +326,8 @@ export class UdpStream implements Stream {
 	/** A reply is taken from the judged destination, or from a source the policy judges afresh. */
 	private onDatagram(bytes: Uint8Array, rinfo: RemoteInfo): void {
 		if (this.state !== 'open') return;
+		/* A STUN Binding Response belongs to the association's own discovery, not a remote peer. */
+		if (bytes.length >= 20 && new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength).getUint32(4) === STUN_COOKIE) return;
 		const judgedDestination = sameAddress(this.target, rinfo.address) && rinfo.port === this.request.port;
 		if (!judgedDestination && !this.approvedSource(rinfo)) {
 			/* Bounded diagnostic: every refusal is dropped, the first few are logged so a

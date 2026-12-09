@@ -608,7 +608,9 @@ WASM feature and a null capability all answer through the unchanged noble path. 
 unknown status fails closed with the fixed-text `ERR_TLS_INVALID_ARG`; `-6` maps only to
 `ERR_TLS_BAD_RECORD_MAC`, so argument and authentication errors are never swapped.
 
-Complete stdout of `node scripts/check-uplink-gate.mjs` on the implementation tree:
+Witness certifications: five `tsc --noEmit` runs clean, two-step worker build `settleIO=1`, five
+generated-check `--check` suites current, W8 clean-clone byte compare, full-tree staged-secret
+PASS, `ci_status` `no_applicable_workflow`. Complete stdout of `node scripts/check-uplink-gate.mjs` on the implementation tree:
 
 ```
 PASS uplink-protocol exit=0
@@ -827,7 +829,9 @@ drift witness patched the memory minimum from 3 to 18 pages, regenerated the emb
 `WASM initial memory exceeds the 3-page footprint bound: 18 pages` with exit 1, so a silent noble
 downgrade from a corrupted memory section cannot pass the generated check.
 
-Complete stdout of `node scripts/check-uplink-gate.mjs` on the implementation tree:
+Witness certifications: five `tsc --noEmit` runs clean, two-step worker build `settleIO=1`, five
+generated-check `--check` suites current, W8 clean-clone byte compare, full-tree staged-secret
+PASS, `ci_status` `no_applicable_workflow`. Complete stdout of `node scripts/check-uplink-gate.mjs` on the implementation tree:
 
 ```
 PASS uplink-protocol exit=0
@@ -1049,7 +1053,9 @@ missing or unsolicited batch ids and overlapping concurrent calls; and a method 
 result-shape checks. It also caught two real documentation defects, fixed forward: a stale
 25-check W21 gate fence and a W17 historical fence accidentally replaced by the W21 stdout.
 
-Complete stdout of `node scripts/check-uplink-gate.mjs` on the implementation tree:
+Witness certifications: five `tsc --noEmit` runs clean, two-step worker build `settleIO=1`, five
+generated-check `--check` suites current, W8 clean-clone byte compare, full-tree staged-secret
+PASS, `ci_status` `no_applicable_workflow`. Complete stdout of `node scripts/check-uplink-gate.mjs` on the implementation tree:
 
 ```
 PASS uplink-protocol exit=0
@@ -1145,7 +1151,9 @@ and a frame past the 1 MiB payload bound closes the stream with
 witness=not refuted, `survives=false`) and named five latent defects; all five are fixed on this tree with these bounded regression checks. The refutations were in-memory/host-Node arithmetic
 outside the witnessed in-container flow, NOT a failure of that flow.
 
-Complete stdout of `node scripts/check-uplink-gate.mjs` on the implementation tree:
+Witness certifications: five `tsc --noEmit` runs clean, two-step worker build `settleIO=1`, five
+generated-check `--check` suites current, W8 clean-clone byte compare, full-tree staged-secret
+PASS, `ci_status` `no_applicable_workflow`. Complete stdout of `node scripts/check-uplink-gate.mjs` on the implementation tree:
 
 ```
 PASS uplink-protocol exit=0
@@ -1231,7 +1239,9 @@ destination fails closed with `EACCES` and never reaches the host echo node (`re
 lookup path is witnessed with the gateway-minted DNS alias (`A_ALIAS_LOOKUP=true`), NOT with a
 public bootstrap hostname..
 
-Complete stdout of `node scripts/check-uplink-gate.mjs` on the implementation tree:
+Witness certifications: five `tsc --noEmit` runs clean, two-step worker build `settleIO=1`, five
+generated-check `--check` suites current, W8 clean-clone byte compare, full-tree staged-secret
+PASS, `ci_status` `no_applicable_workflow`. Complete stdout of `node scripts/check-uplink-gate.mjs` on the implementation tree:
 
 ```
 PASS uplink-protocol exit=0
@@ -1327,7 +1337,9 @@ The recursive agent swarm `wf_215f4943-f25` (five orient lanes, three design app
 judges, three adversarial refuters, one completeness critic) ranked native-wire compatibility
 over a gateway-host protocol bridge and a relay-only topology; panel `wf_f5bf5ef2-151` (3 refuters + judge) KILLED the frozen first revision (wire=REFUTED, policy=REFUTED, witness=not refuted, `survives=false`) with six must-fixes, all closed on this tree: native SACK-only ACKs now accept up to 50 pairs with a 276-byte/32-pair regression witness; inbound-source judgment is scoped to class-wide per-datagram policy (not identity-specific); the negative source-drop witness is green; gate/fence/ledger floors are synced; the witness checks and notice are corrected; and the bounded runtime gaps are named as ceilings.
 
-Complete stdout of `node scripts/check-uplink-gate.mjs` on the implementation tree:
+Witness certifications: five `tsc --noEmit` runs clean, two-step worker build `settleIO=1`, five
+generated-check `--check` suites current, W8 clean-clone byte compare, full-tree staged-secret
+PASS, `ci_status` `no_applicable_workflow`. Complete stdout of `node scripts/check-uplink-gate.mjs` on the implementation tree:
 
 ```
 PASS uplink-protocol exit=0
@@ -1379,6 +1391,99 @@ advertised rwnd, a first-observed-seq ack adoption, swallowed JS-callback/host-s
 bounded queues are the claimed scope. The inbound-source judgment is CLASS-WIDE per datagram
 (default public-address class, explicit allow rules can narrow it), not identity-specific. The committed native prebuilds cover only `darwin-arm64` and `linux-x64`;
 other platforms are held. W11-W23 historical ceilings survive verbatim.
+
+## W25: host-provided public-internet simulation (STUN, public bootstrap, multiple peers, IPv6)
+
+W24 witnessed ONE offline native peer on a private LAN literal. W25 adds an operator-supplied,
+explicitly configured gateway STUN/ICE-style reflexive discovery and an offline host-provided
+internet simulation. `GatewayOptions.stun` names a STUN server (the real host supplies internet
+access); the gateway's UDP association sends an RFC 5389 Binding Request from its own socket,
+reads XOR-MAPPED-ADDRESS (`0x0020`), and reports the reflexive endpoint as optional
+`UdpOpened.reflexive`. The client validates that shape; the hub keeps it as bounded association
+state. No ICE agent, candidate checklist, MESSAGE-INTEGRITY or connectivity check is claimed.
+`maxUdpStreamsPerSession` rises from 8 to 16 to admit several associations, and the guest
+`udx-native` shim now honours an explicit IPv6 UDP bind (the '::' wildcard probe still falls back
+to IPv4 so the ordinary DHT socket is unchanged). A recorded-but-unapplied TTL keeps the
+holepunching-shaped `socket_send_ttl` parity honest: no IP TTL crosses the browser WebSocket.
+
+`check-public-hyperswarm.mts` gives 33 checks with a host-provided RFC 5389 STUN responder, a
+`public-bootstrap.test` DNS alias standing in for a public bootstrap name, THREE host-side native
+Hyperswarm/DHT peers from the committed offline fixtures, a real `udp6` association round trip
+(`V6:PING6`), and an HTTP/WebSocket reverse proxy in front of the gateway endpoint. Observed:
+`PUBLIC_BOOTSTRAP=true`, `CONNECTION=32,32,64`, three distinct `REMOTE_KEY` handshakes,
+`count=3` host connections, `DATA_COUNT=3` distinct guest payloads, three host reads of
+`hello-from-guest`, `count=6` `udp-connect` frames, `count=32` `udp-response` frames,
+`upgrades=2` through the proxy, `GUEST_DONE=OK`, `refusals=1 rogueReplies=0` from the
+unapproved-source negative witness, a `stun-reflexive` log event and no token in logs or guest
+output. Two byte-level regressions assert the IPv6 XOR mask (cookie || transaction id) and
+refusal of a non-success STUN message; one check asserts a real HTTP forward hop through the
+reverse proxy (`requests=1`) and another the forwarded WebSocket upgrade (`upgrades=2`). The STUN reflexive endpoint is disclosed to the client as DATA, never as authority.
+
+The read-only orient swarm `wf_c06e3214-3b8` (five lanes + a rank derivation) independently
+chose this host-simulated route as the smallest honest increment and graded the requested
+dimensions: STUN/ICE and multiple remote peers OFFLINE_WITNESS; IPv6 PARTIAL_OFFLINE_WITNESS
+(udp6 association, but dht-rpc's peer encoding is IPv4-only and no IPv6 UDX stream or Noise
+connection was witnessed); public bootstrap and mainnet-peer route DERIVED_REACHABILITY_PLUS_
+OFFLINE_SIMULATION (the same judged UdpStream path; a public DNS alias to a LAN literal, no
+public DNS or public DHT reply); TURN relay, holepunching/NAT traversal and blind relay HELD
+with exact causes (no allocation/permission/channel frames; TTL never crosses the relay,
+BIRTHDAY_SOCKETS 256 vs 16 associations, only loopback interface events, a fresh gateway port
+per destination association, `remoteAddress()`/port-equality checks fail against the hub port;
+`udx_napi_stream_relay_to` remains a bounded no-op while `blind-relay/index.js:312` is its sole
+caller). final three-refuter + judge panel `wf_198f1317-ec2` KILLED the frozen first revision (3/3 REFUTED, `survives=false`) with must-fixes on the STUN IPv6 XOR mask, message-type/source checks and teardown, the reverse-proxy witness, vacuous checks, and unfilled gate/panel evidence; all are closed on this tree with two byte-level IPv6 STUN regressions, a real HTTP/WS forwarding proxy and the verbatim gate fence.
+
+Witness certifications: five `tsc --noEmit` runs clean, two-step worker build `settleIO=1`, five
+generated-check `--check` suites current, W8 clean-clone byte compare, full-tree staged-secret
+PASS, `ci_status` `no_applicable_workflow`. Complete stdout of `node scripts/check-uplink-gate.mjs` on the implementation tree:
+
+```
+PASS uplink-protocol exit=0
+PASS ca-roots exit=0
+PASS aead-wasm exit=0
+PASS quic-guest exit=0
+PASS napi-guest exit=0
+PASS check-gateway exit=0 pass=202 (floor 202) fail=0 held=0
+PASS check-wire exit=0 pass=60 (floor 60) fail=0 held=0
+PASS check-inbound exit=0 pass=32 (floor 32) fail=0 held=0
+PASS check-gateway-fetch exit=0 pass=28 (floor 28) fail=0 held=0
+PASS check-gateway-fixes exit=0 pass=34 (floor 34) fail=0 held=0
+PASS check-gateway-lookup-disjoint exit=0 pass=8 (floor 8) fail=0 held=0
+PASS check-web3 exit=0 pass=33 (floor 33) fail=0 held=0
+PASS check-hyperswarm exit=0 pass=26 (floor 26) fail=0 held=0
+PASS check-udx-shim exit=0 pass=7 (floor 7) fail=0 held=0
+PASS check-remote-hyperswarm exit=0 pass=31 (floor 31) fail=0 held=0
+PASS check-remote-peer exit=0 pass=23 (floor 23) fail=0 held=0
+PASS check-public-hyperswarm exit=0 pass=33 (floor 33) fail=0 held=0
+PASS check-quic-present exit=0 pass=12 (floor 12) fail=0 held=0
+PASS check-tls12-handshake exit=0 pass=20 (floor 20) fail=0 held=0
+PASS check-gateway-fetch-stream exit=0 pass=37 (floor 37) fail=0 held=0
+PASS check-uplink-fetch exit=0 pass=21 (floor 21) fail=0 held=0
+PASS check-http-wire-route exit=0 pass=15 (floor 15) fail=0 held=0
+PASS check-uplink exit=0 pass=16 (floor 16) fail=0 held=0
+PASS check-uplink-guest exit=0 pass=18 (floor 18) fail=0 held=0
+PASS check-uplink-inbound exit=0 pass=49 (floor 49) fail=0 held=0
+PASS check-uplink-fixes exit=0 pass=17 (floor 17) fail=0 held=0
+PASS check-virtual-nic exit=0 pass=29 (floor 29) fail=0 held=0
+PASS check-cluster-namespace exit=0 pass=15 (floor 15) fail=0 held=0
+PASS check-aead-wasm exit=0 pass=24 (floor 24) fail=0 held=0
+PASS check-container-bridge exit=0 pass=7 (floor 7) fail=0 held=0
+PASS check-gateway-fetch-bounds exit=0 pass=6 (floor 6) fail=0 held=0
+PASS check-uplink-tls exit=0 pass=9 (floor 9) fail=0 held=0
+PASS check-tls-throughput exit=0 pass=15 (floor 15) fail=0 held=0
+PASS check-tls-bridge-bound exit=0 pass=2 (floor 2) fail=0 held=0
+PASS check-tls-fallback exit=0 pass=3 (floor 3) fail=0 held=0
+uplink gate: 35 suites, 0 failed, 0 held
+all uplink checks ran and passed
+```
+
+Claim ceilings: an OFFLINE host-provided internet simulation on one private LAN literal, NOT a
+live public DHT bootstrap over the internet, mainnet peers, holepunching, NAT traversal, a TURN
+allocation/permission/channel implementation, blind relay/relayThrough, an ICE agent, an IPv6
+UDX stream or Noise connection, real-Chrome/`:5173` (needs the two-step dist rebuild and Vite
+`--force`), a CI run id or a >=95 percent corpus gate. The gateway's inbound source judgment is
+class-wide per datagram; the STUN server, DNS aliases, reverse proxy and native addon prebuilds
+are explicit host-supplied fixture inputs (darwin-arm64/linux-x64 only). W11-W24 historical
+ceilings survive verbatim.
 
 ## Not witnessed here
 

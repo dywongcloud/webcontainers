@@ -37,6 +37,8 @@ const SUITES = [
     { name: 'check-remote-hyperswarm', cwd: root, script: 'scripts/check-remote-hyperswarm.mts', floor: 31, env: {} },
     /* Real encrypted guest<->remote native Hyperswarm peer connection, offline committed fixture. */
     { name: 'check-remote-peer', cwd: root, script: 'scripts/check-remote-peer.mts', floor: 23, env: {} },
+    /* Host-provided internet simulation: STUN reflexive, IPv6 UDP6, public-bootstrap alias, three native peers, reverse proxy. */
+    { name: 'check-public-hyperswarm', cwd: root, script: 'scripts/check-public-hyperswarm.mts', floor: 33, env: {} },
     /* QUIC v1 / HTTP/3 in-container loopback reachability; no browser or external UDP. */
     { name: 'check-quic-present', cwd: root, script: 'scripts/check-quic-present.mts', floor: 12, env: {} },
     /* Opt-in TLS 1.2 client subset against a local TLSv1.2-pinned server; default stays TLS 1.3. */

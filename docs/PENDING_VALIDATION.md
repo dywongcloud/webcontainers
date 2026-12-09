@@ -9,7 +9,7 @@ no-reload witness for a gateway-ONLY restart: its page origin is a harness-only 
 it does NOT cover restarting the published Vite plugin. W2's browser runs used a stale worker
 bundle through two wrong workspace links; W9 is the corrected-bundle re-run to cite.
 
-Witnesses: W1 `node scripts/check-uplink-gate.mjs` (34 suites from W24, default offline; W13 quotes the earlier 22-suite and W17 the 24-suite stdout verbatim; one `OWC_LIVE=1` run of the 22-suite gate was green on this host but its stdout is NOT quoted in this ledger);
+Witnesses: W1 `node scripts/check-uplink-gate.mjs` (35 suites from W25, default offline; W13 quotes the earlier 22-suite and W17 the 24-suite stdout verbatim; one `OWC_LIVE=1` run of the 22-suite gate was green on this host but its stdout is NOT quoted in this ledger);
 W2 real Chrome on :5173 (PG_OK, REDIS_OK, DENIED, TLS_OK, REST_OK, EXPOSE :3000, host-side 200, /info 421; pre-link-correction bundle);
 W3 `check-container-bridge.mts` (container.expose + gateway restart with a new token in a Node-hosted container);
 W4 `tsc --noEmit` for gateway, core, api, playground app and playground node;
@@ -33,6 +33,7 @@ W21 Web3: `check-web3.mts` (33 checks), the `owc:internal/web3` guest built-in, 
 W22 Hyperswarm: `check-hyperswarm.mts` (26 checks), `check-udx-shim.mts` (5 checks), the `udx-native` and extended sodium Node-API shims, an offline JS/JSON-only npm fixture and three local HyperDHT nodes with a two-way Noise/secretstream payload in one real container.
 W23 remote hyperswarm: `check-remote-hyperswarm.mts` (31 checks), the policy-judged `owc-gw.v1` UDP association (`UdpOpen`/`UdpOpened`/`UdpFrom`), gateway/host `dgram` relay, hub external `sendUdp` branch, `udx_napi_lookup` DNS path and the offline LAN-address UDP fixture.
 W24 remote peer: `check-remote-peer.mts` (23 checks), native UDX wire + libsodium secretstream in the guest shims, gateway inbound-source re-judgment, committed host-side native addon fixtures, and a witnessed encrypted guest<->remote native Hyperswarm connection with a two-way payload, plus the recursive agent swarm `wf_215f4943-f25`.
+W25 public simulation: `check-public-hyperswarm.mts` (33 checks), gateway STUN reflexive discovery, IPv6 UDP6 association, public-bootstrap DNS alias, three native peers, reverse proxy, and the orient swarm `wf_c06e3214-3b8`.
 
 ## Changed files
 
@@ -285,7 +286,7 @@ whole-tree `check-staged-secrets.mjs` certification against `17d750a` passes on 
 - `packages/core/src/napi/udx-native/runtime.ts` | connect-with-remote-hyperswarm-nodes-seamlessly | W23 udx_napi_lookup DNS path
 - `packages/core/src/process/executors/node/runtime/guest/modules/napi-udx-native.ts` | connect-with-remote-hyperswarm-nodes-seamlessly | W23 regenerated shim bundle
 - `packages/core/scripts/check-remote-hyperswarm.mts` | connect-with-remote-hyperswarm-nodes-seamlessly | W23 (29 checks)
-- `packages/core/scripts/check-uplink-gate.mjs` | connect-with-remote-hyperswarm-nodes-seamlessly | W23 (33 suites, check-remote-hyperswarm floor 31)
+- `packages/core/scripts/check-uplink-gate.mjs` | connect-with-remote-hyperswarm-nodes-seamlessly | W23 (33 suites, check-remote-hyperswarm floor 33)
 
 ## W24 remote peer files (establish-seamless-encrypted-connections-to-remote-hyperswarm-pe)
 
@@ -307,6 +308,23 @@ whole-tree `check-staged-secrets.mjs` certification against `17d750a` passes on 
 - `packages/core/src/process/executors/node/runtime/guest/modules/napi-sodium.ts` | establish-seamless-encrypted-connections-to-remote-hyperswarm-pe | W24 regenerated sodium guest module
 - `packages/core/src/process/executors/node/runtime/guest/modules/napi-udx-native.ts` | establish-seamless-encrypted-connections-to-remote-hyperswarm-pe | W24 regenerated UDX guest module
 - `packages/gateway/src/udp.ts` | establish-seamless-encrypted-connections-to-remote-hyperswarm-pe | W24 inbound-source policy re-judgment
+
+## W25 public simulation files (public-internet-hyperswarm-reachability-nat-traversal-multiple-p)
+
+- `AGENTS.md` | public-internet-hyperswarm-reachability-nat-traversal-multiple-p | W25 (35-suite / W9-W25 pointers, under 30000 bytes)
+- `docs/PENDING_VALIDATION.md` | public-internet-hyperswarm-reachability-nat-traversal-multiple-p | W1/W25 witness lines + ledger
+- `docs/VALIDATION_WITNESSES.md` | public-internet-hyperswarm-reachability-nat-traversal-multiple-p | W25 complete gate stdout + dimension grades
+- `docs/known-limitations.md` | public-internet-hyperswarm-reachability-nat-traversal-multiple-p | W25 held dimensions
+- `docs/workflows.md` | public-internet-hyperswarm-reachability-nat-traversal-multiple-p | W25 swarm/panel run record
+- `packages/core/scripts/check-uplink-gate.mjs` | public-internet-hyperswarm-reachability-nat-traversal-multiple-p | W25 (35 suites, floor 33)
+- `packages/core/scripts/check-public-hyperswarm.mts` | public-internet-hyperswarm-reachability-nat-traversal-multiple-p | W25 (31 checks)
+- `packages/gateway/src/protocol.ts` | public-internet-hyperswarm-reachability-nat-traversal-multiple-p | W25 UdpOpened.reflexive
+- `packages/core/src/network/uplink/protocol.ts` | public-internet-hyperswarm-reachability-nat-traversal-multiple-p | W25 generated protocol copy
+- `packages/core/src/network/uplink/client.ts` | public-internet-hyperswarm-reachability-nat-traversal-multiple-p | W25 reflexive shape validation
+- `packages/gateway/src/udp.ts` | public-internet-hyperswarm-reachability-nat-traversal-multiple-p | W25 STUN discovery
+- `packages/gateway/src/server.ts` | public-internet-hyperswarm-reachability-nat-traversal-multiple-p | W25 stun config, 16 associations
+- `packages/core/src/napi/udx-native/runtime.ts` | public-internet-hyperswarm-reachability-nat-traversal-multiple-p | W25 explicit IPv6 bind, TTL record
+- `packages/core/src/process/executors/node/runtime/guest/modules/napi-udx-native.ts` | public-internet-hyperswarm-reachability-nat-traversal-multiple-p | W25 regenerated shim
 
 ## Out of reach (held, not rows)
 

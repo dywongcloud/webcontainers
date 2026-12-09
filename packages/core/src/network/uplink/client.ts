@@ -157,7 +157,10 @@ function validUdpOpened(value: unknown): value is P.UdpOpened {
     const info = value as Partial<P.UdpOpened>;
     return typeof info.address === 'string' && info.address.length > 0 && info.address.length <= 253
         && Number.isInteger(info.port) && (info.port as number) >= 1 && (info.port as number) <= 65535
-        && (info.family === 4 || info.family === 6);
+        && (info.family === 4 || info.family === 6)
+        && (info.reflexive === undefined || (info.reflexive !== null && typeof info.reflexive === 'object'
+            && typeof info.reflexive.address === 'string' && Number.isInteger(info.reflexive.port)
+            && (info.reflexive.family === 4 || info.reflexive.family === 6)));
 }
 
 function validInboundOpen(value: unknown): value is P.InboundOpen {
