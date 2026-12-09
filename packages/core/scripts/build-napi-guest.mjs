@@ -84,7 +84,16 @@ async function bundleShim(shim) {
     const exported = new Function(bundle + '\nreturn __owcNapiShim;')();
     if (typeof exported.createAddon !== 'function') fail(`${shim.name}: index.ts does not export createAddon()`);
     const prefix = path.relative(root, shimDir) + '/';
-    const inputs = Object.keys(result.metafile.inputs).map((input) => (input.startsWith(prefix) ? input.slice(prefix.length) : input));
+    /* Metafile paths outside the repo are relative to absWorkingDir, so their '..' count depends on
+       where this checkout lives (a symlinked node_modules makes that worse). A generated header that
+       embeds them makes --check fail on a clean clone at a different path. Keep shim-local inputs as
+       they are; label every external one by its path under the last node_modules/ instead. */
+    const marker = 'node_modules/';
+    const inputs = Object.keys(result.metafile.inputs).map((input) => {
+        if (input.startsWith(prefix)) return input.slice(prefix.length);
+        const at = input.lastIndexOf(marker);
+        return at >= 0 ? '<' + marker + '>' + input.slice(at + marker.length) : '<external>/' + path.basename(input);
+    });
     return { bundle, inputs };
 }
 

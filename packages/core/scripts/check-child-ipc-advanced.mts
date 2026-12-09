@@ -1,0 +1,165 @@
+/*
+ * Bounded host-vs-guest differential for child_process IPC with serialization:'advanced'.
+ *
+ * Host Node 24 V8 serialization is PER FRAME: it preserves cycles and repeated object identity
+ * for plain objects, arrays, Map and Set, and keeps an own enumerable '__proto__' key as an OWN
+ * key (no prototype pollution). The guest's frame-scoped '#' reference table must answer the
+ * same. Both directions are exercised: the parent sends the cyclic message and the child sends
+ * its report back over the advanced channel. The 'json' channel keeps its host behaviour:
+ * a circular message throws synchronously, while an ordinary message still arrives.
+ *
+ * No browser, gateway, network, native addon or published dist bundle: each guest case boots one
+ * Node-hosted container from src/index (which loads src/generated/worker-code.ts), so the two-step
+ * BUILD_TARGET=worker tsup rebuild must precede this suite on a fresh tree.
+ */
+import { spawn } from 'node:child_process';
+import { OpenWebContainer } from '../src/index';
+
+const failures: string[] = [];
+let passed = 0;
+function check(name: string, ok: boolean, detail = ''): void {
+    console.log(`CHECK ${ok ? 'PASS' : 'FAIL'} ${name}${detail === '' ? '' : ' -- ' + detail}`);
+    if (ok) passed++;
+    else failures.push(name);
+}
+
+/** The same cyclic/shared/__proto__ message on BOTH sides. */
+const MESSAGE = `
+const shared = { tag: 'shared' };
+const m = { name: 'root', shared1: shared, shared2: shared, arr: [], map: new Map(), set: new Set() };
+m.self = m;
+m.arr.push(m.arr);
+m.arr.push(m);
+m.map.set('k', m);
+m.set.add(m.set);
+m.set.add(m);
+Object.defineProperty(m, '__proto__', { value: { marker: 7 }, enumerable: true, writable: true, configurable: true });
+`;
+const REPORT = `
+function report(m) {
+  return {
+    keys: Object.keys(m).join(','),
+    same: m.self === m,
+    arrCycle: m.arr[0] === m.arr,
+    arrBack: m.arr[1] === m,
+    mapCycle: m.map.get('k') === m,
+    setCycle: m.set.has(m.set),
+    setBack: m.set.has(m),
+    shared: m.shared1 === m.shared2,
+    hasProto: Object.prototype.hasOwnProperty.call(m, '__proto__'),
+    protoIsDefault: Object.getPrototypeOf(m) === Object.prototype,
+    protoMarker: Object.prototype.hasOwnProperty.call(m, '__proto__') ? m.__proto__.marker : null
+  };
+}
+`;
+const HOST_CHILD = REPORT + `
+process.on('message', (m) => { process.send(report(m)); });
+`;
+const GUEST_CHILD = REPORT + `
+process.on('message', (m) => { process.send(report(m)); });
+`;
+const GUEST_PARENT_ADVANCED = MESSAGE + `
+const { fork } = require('child_process');
+const c = fork('/app/child.js', [], { serialization: 'advanced' });
+c.on('message', (r) => {
+  console.log('RESULT ' + JSON.stringify(r));
+  console.log('GUEST_DONE');
+  c.disconnect();
+});
+c.send(m);
+`;
+const GUEST_PARENT_JSON_OK = `
+const { fork } = require('child_process');
+const c = fork('/app/child-json.js', [], { serialization: 'json' });
+c.on('message', (r) => { console.log('RESULT ' + JSON.stringify(r)); console.log('GUEST_DONE'); });
+c.send({ a: 1, d: new Date(0), bytes: new Uint8Array([1, 2, 3]) });
+`;
+const GUEST_CHILD_JSON = `
+process.on('message', (m) => { process.send({ a: m.a, keys: Object.keys(m).join(','), date: m.d, bytes: m.bytes }); });
+`;
+const GUEST_PARENT_JSON_CYCLE = MESSAGE + `
+const { fork } = require('child_process');
+const c = fork('/app/child-json.js', [], { serialization: 'json' });
+try { c.send(m); console.log('RESULT NO_THROW'); } catch (e) {
+  console.log('RESULT THREW ' + String(e && e.message).includes('Converting circular structure to JSON'));
+}
+console.log('GUEST_DONE');
+`;
+
+/** One real Node-hosted container. Prints RESULT and GUEST_DONE from the guest parent. */
+async function guest(files: Record<string, string>, entry: string, bound = 90000): Promise<string> {
+    const out: string[] = [];
+    const container = new OpenWebContainer({ guestBudgetMs: bound + 60000 });
+    container.onOutput((chunk: string) => { out.push(chunk); });
+    for (const [path, content] of Object.entries(files)) {
+        const parts = path.split('/').slice(1, -1);
+        let dir = '';
+        for (const part of parts) { dir += '/' + part; try { container.createDirectory(dir); } catch { /* already there */ } }
+        container.writeFile(path, content);
+    }
+    await container.spawn('node', [entry]);
+    const end = Date.now() + bound;
+    while (Date.now() < end && !/GUEST_DONE/.test(out.join(''))) await new Promise((resolve) => setTimeout(resolve, 100));
+    await container.dispose();
+    return out.join('');
+}
+const resultOf = (text: string): Record<string, unknown> | null => {
+    const line = /RESULT (.+)$/m.exec(text);
+    if (line === null) return null;
+    try { return JSON.parse(line[1]); } catch { return null; }
+};
+
+async function hostAdvanced(): Promise<Record<string, unknown> | null> {
+    return await new Promise((resolve) => {
+        const child = spawn(process.execPath, ['-e', HOST_CHILD], {
+            serialization: 'advanced', stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
+        });
+        const timer = setTimeout(() => { child.kill(); resolve(null); }, 10000);
+        child.on('message', (r: Record<string, unknown>) => { clearTimeout(timer); child.kill(); resolve(r); });
+        child.on('error', () => { clearTimeout(timer); resolve(null); });
+        const shared = { tag: 'shared' };
+        const m: any = { name: 'root', shared1: shared, shared2: shared, arr: [], map: new Map(), set: new Set() };
+        m.self = m; m.arr.push(m.arr); m.arr.push(m); m.map.set('k', m); m.set.add(m.set); m.set.add(m);
+        Object.defineProperty(m, '__proto__', { value: { marker: 7 }, enumerable: true, writable: true, configurable: true });
+        child.send(m);
+    });
+}
+
+async function main(): Promise<void> {
+    const host = await hostAdvanced();
+    check('host Node advanced-serialization baseline preserves cycles, shared identity and own __proto__',
+        host !== null && host.same === true && host.arrCycle === true && host.mapCycle === true
+        && host.setCycle === true && host.shared === true && host.hasProto === true
+        && host.protoIsDefault === true && host.protoMarker === 7,
+        JSON.stringify(host));
+
+    const advanced = await guest({ '/app/parent.js': GUEST_PARENT_ADVANCED, '/app/child.js': GUEST_CHILD }, '/app/parent.js');
+    const got = resultOf(advanced);
+    check('guest advanced IPC returns a full report without aborting the VM',
+        got !== null && /GUEST_DONE/.test(advanced), `done=${/GUEST_DONE/.test(advanced)} result=${String(got)}`);
+    check('guest advanced IPC agrees with the host baseline field for field',
+        got !== null && host !== null && Object.keys(host).every((key) => got[key] === host[key]),
+        `host=${JSON.stringify(host)} guest=${JSON.stringify(got)}`);
+    check('guest cycle identity: self, array, Map and Set back-references resolve to the same objects',
+        got?.same === true && got?.arrCycle === true && got?.arrBack === true && got?.mapCycle === true
+        && got?.setCycle === true && got?.setBack === true,
+        `same=${String(got?.same)} arr=${String(got?.arrCycle)},${String(got?.arrBack)} map=${String(got?.mapCycle)} set=${String(got?.setCycle)},${String(got?.setBack)}`);
+    check('guest repeated non-circular identity is preserved', got?.shared === true, `shared=${String(got?.shared)}`);
+    check('guest own __proto__ key survives as an OWN key with the default prototype unchanged',
+        got?.hasProto === true && got?.protoIsDefault === true && got?.protoMarker === 7
+        && typeof got?.keys === 'string' && (got.keys as string).includes('__proto__'),
+        `keys=${String(got?.keys)} hasProto=${String(got?.hasProto)} protoIsDefault=${String(got?.protoIsDefault)} marker=${String(got?.protoMarker)}`);
+
+    const cycle = await guest({ '/app/parent.js': GUEST_PARENT_JSON_CYCLE, '/app/child-json.js': GUEST_CHILD_JSON }, '/app/parent.js');
+    check('json channel still refuses a circular message synchronously', /RESULT THREW true/.test(cycle),
+        cycle.slice(-300).replace(/\n/g, ' | '));
+    const normal = await guest({ '/app/parent.js': GUEST_PARENT_JSON_OK, '/app/child-json.js': GUEST_CHILD_JSON }, '/app/parent.js');
+    const plain = resultOf(normal);
+    check('json channel still delivers an ordinary Date/Uint8Array message',
+        plain !== null && plain.a === 1 && /GUEST_DONE/.test(normal), `result=${String(plain)} out=${normal.slice(-500).replace(/\n/g, ' | ')}`);
+
+    console.log(`CHECKS ${String(passed)} / ${String(passed + failures.length)} passed`);
+    if (failures.length > 0) { console.error(`failed checks: ${failures.join(', ')}`); process.exit(1); }
+    console.log('VERDICT ADVANCED_IPC_PARITY_GREEN');
+}
+void main().catch((error) => { console.log('WITNESS_THREW ' + String(error)); process.exit(1); });

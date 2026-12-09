@@ -1866,6 +1866,103 @@ native Turbopack `createProject` is not implementable as a JS shim. The clone's 
 and the open `owc-container-npm-fetch-flake` unknown are gm-daemon bookkeeping, not published
 work; the primary ledger has zero open unknowns. W11-W28 historical ceilings survive verbatim.
 
+## W30: frame-scoped advanced-IPC identity, and the AAA finish-line arithmetic
+
+The /gm task was to keep going toward the AAA finish line with recursive gm agent swarms and fix
+the remaining reachable items. `wf_1ecb7440-313` ran a recursive-style swarm (seven orient lanes,
+three designs, three judges, three adversarial refuters and a completeness critic). Its orient
+work included a host Node 24.15 differential: `serialization:'advanced'` PRESERVES cycles,
+repeated object identity and an own enumerable `__proto__` key; a throwing `DataCloneError` cycle
+guard would therefore break host parity. W29's held `cpEncode` cycle item is now closed with a
+frame-scoped reference table, not a refusal.
+
+`cpEncode`/`cpDecode` in `packages/core/src/process/executors/node/runtime/guest/modules/child.ts`
+now share one identity table PER FRAME: the first occurrence of a plain object, array, Map or Set
+is a `{$t:'#', id, v}` shell registered before its children are encoded, and every later
+occurrence is the compact `{$t:'#', id}` back-reference. Decode registers the empty shell before
+descending, so self-cycles, array/Map/Set cycles and repeated sibling identity resolve to the
+same object. All plain-object writes use `Object.defineProperty`, so an own `__proto__` key is
+kept as an own key with `Object.prototype` unchanged. Date, typed arrays, ArrayBuffer,
+SharedArrayBuffer and MessagePort keep their existing tags and are NOT covered by the identity
+claim. The deliberate top-level `toJSON()`-returning-undefined json-channel divergence is
+unchanged. `src/generated/worker-code.ts` and `dist` were rebuilt in two steps from one
+revision with `settleIO=1` before any JIT witness, per AGENTS.md's stale-bundle trap.
+
+Verbatim witness lines: `check-child-ipc-advanced.mts` 8/8 (`CHECKS 8 / 8 passed`,
+`VERDICT ADVANCED_IPC_PARITY_GREEN`, `guest advanced IPC agrees with the host baseline field for
+field -- host={"keys":"name,shared1,shared2,arr,map,set,self,__proto__","same":true,...}`,
+`guest cycle identity: self, array, Map and Set back-references resolve to the same objects`,
+`guest own __proto__ key survives as an OWN key with the default prototype unchanged`, `json
+channel still refuses a circular message synchronously`, `json channel still delivers an ordinary
+Date/Uint8Array message`). A path-dependent generated-header issue found along the way is also
+closed: `build-napi-guest.mjs` now labels external metafile inputs by their path under the last
+`node_modules/` instead of a `..`-relative path, so `node scripts/build-napi-guest.mjs --check`
+is current both in the implementation tree and through a symlink at a different path depth
+(`deep_check=0`, no out-of-date lines); four regenerated headers changed, no bundle payload did.
+Control on the UNFIXED published tree `c1e27ae` with the SAME advanced-IPC script:
+`CHECKS 3 / 8 passed` and `CHECK FAIL guest advanced IPC returns a full report without aborting
+the VM -- done=false result=null`; the temporary control copy was removed. Gate: 40 suites, new
+floor 8.
+
+Complete stdout of `node scripts/check-uplink-gate.mjs` on the implementation tree:
+
+```
+PASS uplink-protocol exit=0
+PASS ca-roots exit=0
+PASS aead-wasm exit=0
+PASS quic-guest exit=0
+PASS napi-guest exit=0
+PASS check-gateway exit=0 pass=202 (floor 202) fail=0 held=0
+PASS check-wire exit=0 pass=60 (floor 60) fail=0 held=0
+PASS check-inbound exit=0 pass=32 (floor 32) fail=0 held=0
+PASS check-gateway-fetch exit=0 pass=28 (floor 28) fail=0 held=0
+PASS check-gateway-fixes exit=0 pass=34 (floor 34) fail=0 held=0
+PASS check-gateway-lookup-disjoint exit=0 pass=8 (floor 8) fail=0 held=0
+PASS check-web3 exit=0 pass=33 (floor 33) fail=0 held=0
+PASS check-hyperswarm exit=0 pass=26 (floor 26) fail=0 held=0
+PASS check-udx-shim exit=0 pass=7 (floor 7) fail=0 held=0
+PASS check-remote-hyperswarm exit=0 pass=31 (floor 31) fail=0 held=0
+PASS check-remote-peer exit=0 pass=23 (floor 23) fail=0 held=0
+PASS check-public-hyperswarm exit=0 pass=34 (floor 34) fail=0 held=0
+PASS check-ipv6-udx exit=0 pass=30 (floor 30) fail=0 held=0
+PASS check-gateway-relay exit=0 pass=62 (floor 62) fail=0 held=0
+PASS check-uplink-ice exit=0 pass=37 (floor 37) fail=0 held=0
+PASS check-next-runtime exit=0 pass=53 (floor 53) fail=0 held=0
+PASS check-child-ipc-advanced exit=0 pass=8 (floor 8) fail=0 held=0
+PASS check-quic-present exit=0 pass=12 (floor 12) fail=0 held=0
+PASS check-tls12-handshake exit=0 pass=20 (floor 20) fail=0 held=0
+PASS check-gateway-fetch-stream exit=0 pass=37 (floor 37) fail=0 held=0
+PASS check-uplink-fetch exit=0 pass=21 (floor 21) fail=0 held=0
+PASS check-http-wire-route exit=0 pass=15 (floor 15) fail=0 held=0
+PASS check-uplink exit=0 pass=16 (floor 16) fail=0 held=0
+PASS check-uplink-guest exit=0 pass=18 (floor 18) fail=0 held=0
+PASS check-uplink-inbound exit=0 pass=49 (floor 49) fail=0 held=0
+PASS check-uplink-fixes exit=0 pass=17 (floor 17) fail=0 held=0
+PASS check-virtual-nic exit=0 pass=29 (floor 29) fail=0 held=0
+PASS check-cluster-namespace exit=0 pass=15 (floor 15) fail=0 held=0
+PASS check-aead-wasm exit=0 pass=24 (floor 24) fail=0 held=0
+PASS check-container-bridge exit=0 pass=7 (floor 7) fail=0 held=0
+PASS check-gateway-fetch-bounds exit=0 pass=6 (floor 6) fail=0 held=0
+PASS check-uplink-tls exit=0 pass=9 (floor 9) fail=0 held=0
+PASS check-tls-throughput exit=0 pass=15 (floor 15) fail=0 held=0
+PASS check-tls-bridge-bound exit=0 pass=2 (floor 2) fail=0 held=0
+PASS check-tls-fallback exit=0 pass=3 (floor 3) fail=0 held=0
+uplink gate: 40 suites, 0 failed, 0 held
+all uplink checks ran and passed
+```
+
+Claim ceilings: frame-scoped identity for plain objects, arrays, Map and Set within ONE IPC frame,
+witnessed Node-hosted JIT against host Node 24.15; NOT full structured-clone parity (Date, views,
+ArrayBuffer, SharedArrayBuffer, MessagePort identity, symbol keys, getters, proxies and custom
+prototypes are unwitnessed), NOT a real-Chrome/:5173 witness of the rebuilt bundle, and NOT a
+green >=95 percent corpus gate. The corpus finish line needs 332 of 349 byte-identical entries
+(95.129%); the archived 318 gives 91.1%, so 14 of the 31 non-identical entries must become
+genuinely identical at a fixed 349 denominator. No checked-in corpus manifest, per-entry
+exercise scripts or host/guest triples exist, and none were reconstructed from prose; changing
+the denominator would be a metric change, not a pass. W28's seven ceilings, `owc-next-dev-build`'s
+browser-only residuals, the five external `ccn-*`/`csig-*` PRD rows and native Turbopack
+`createProject` remain HELD with their W29 causes. W11-W29 historical ceilings survive verbatim.
+
 ## Not witnessed here
 
 A 4 MiB TLS round trip in real Chrome (fails on both trees, W12), a hidden or throttled browser tab, two concurrent browser tabs sharing one gateway, a

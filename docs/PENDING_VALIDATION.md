@@ -9,7 +9,7 @@ no-reload witness for a gateway-ONLY restart: its page origin is a harness-only 
 it does NOT cover restarting the published Vite plugin. W2's browser runs used a stale worker
 bundle through two wrong workspace links; W9 is the corrected-bundle re-run to cite.
 
-Witnesses: W1 `node scripts/check-uplink-gate.mjs` (39 suites from W29, default offline; W13 quotes the earlier 22-suite and W17 the 24-suite stdout verbatim; one `OWC_LIVE=1` run of the 22-suite gate was green on this host but its stdout is NOT quoted in this ledger);
+Witnesses: W1 `node scripts/check-uplink-gate.mjs` (40 suites from W30, default offline; W13 quotes the earlier 22-suite and W17 the 24-suite stdout verbatim; one `OWC_LIVE=1` run of the 22-suite gate was green on this host but its stdout is NOT quoted in this ledger);
 W2 real Chrome on :5173 (PG_OK, REDIS_OK, DENIED, TLS_OK, REST_OK, EXPOSE :3000, host-side 200, /info 421; pre-link-correction bundle);
 W3 `check-container-bridge.mts` (container.expose + gateway restart with a new token in a Node-hosted container);
 W4 `tsc --noEmit` for gateway, core, api, playground app and playground node;
@@ -369,7 +369,7 @@ whole-tree `check-staged-secrets.mjs` certification against `17d750a` passes on 
 - `packages/core/src/napi/udx-native/runtime.ts` | finish-all-held-aaa-items | W28 relay_to + forwardRelay
 - `packages/core/src/napi/udx-native/state.ts` | finish-all-held-aaa-items | W28 StreamState.relayTo
 - `packages/core/src/process/executors/node/runtime/guest/modules/napi-udx-native.ts` | finish-all-held-aaa-items | W28 regenerated shim
-- `packages/core/scripts/check-uplink-gate.mjs` | finish-all-held-aaa-items | W28 (39 suites, floors 62/37/30/53)
+- `packages/core/scripts/check-uplink-gate.mjs` | finish-all-held-aaa-items | W28 (40 suites, floors 62/37/30/53/8)
 
 ## W29 fan-out fixes (finish-all-held-aaa-items)
 
@@ -389,8 +389,26 @@ whole-tree `check-staged-secrets.mjs` certification against `17d750a` passes on 
 - `packages/core/src/process/executors/node/runtime/guest/modules/napi-udx-native.ts` | finish-all-held-aaa-items | W29 regenerated shim
 - `packages/core/scripts/check-ipv6-udx.mts` | finish-all-held-aaa-items | W29 (30 checks incl. 31-pair DATA SACK cap and relay close parity)
 - `packages/core/scripts/check-uplink-ice.mts` | finish-all-held-aaa-items | W29 ICE checklist suite (37 checks, codec-recomputed priority)
-- `packages/core/scripts/check-uplink-gate.mjs` | finish-all-held-aaa-items | W29 (39 suites, floors 62/37/30/53)
+- `packages/core/scripts/check-uplink-gate.mjs` | finish-all-held-aaa-items | W29 (40 suites, floors 62/37/30/53/8)
 - `scripts/check-ledger-shape.mjs` | finish-all-held-aaa-items | W29 CI floor/row-parity check
+
+## W30 advanced-IPC identity (finish-all-held-aaa-items)
+
+- `AGENTS.md` | finish-all-held-aaa-items | W30 (40-suite / W9-W30 pointers)
+- `docs/PENDING_VALIDATION.md` | finish-all-held-aaa-items | W1/W30 witness lines + ledger
+- `docs/VALIDATION_WITNESSES.md` | finish-all-held-aaa-items | W30 verbatim witnesses + complete gate stdout + ceilings
+- `docs/workflows.md` | finish-all-held-aaa-items | W30 recursive-swarm record
+- `docs/known-limitations.md` | finish-all-held-aaa-items | W30 held work queue
+- `docs/compatibility.md` | finish-all-held-aaa-items | W30 exact 332/349 corpus threshold
+- `packages/core/src/process/executors/node/runtime/guest/modules/child.ts` | finish-all-held-aaa-items | W30 frame-scoped reference table + own __proto__
+- `packages/core/scripts/check-child-ipc-advanced.mts` | finish-all-held-aaa-items | W30 (8 checks, host-vs-guest advanced IPC differential)
+- `packages/core/scripts/check-uplink-gate.mjs` | finish-all-held-aaa-items | W30 (40 suites, floors 62/37/30/53/8)
+
+- `packages/core/scripts/build-napi-guest.mjs` | finish-all-held-aaa-items | W30 regenerated path-independent header
+- `packages/core/src/process/executors/node/runtime/guest/modules/napi-sodium.ts` | finish-all-held-aaa-items | W30 regenerated path-independent header
+- `packages/core/src/process/executors/node/runtime/guest/modules/napi-canvas.ts` | finish-all-held-aaa-items | W30 regenerated path-independent header
+- `packages/core/src/process/executors/node/runtime/guest/modules/napi-sharp.ts` | finish-all-held-aaa-items | W30 regenerated path-independent header
+- `packages/core/src/process/executors/node/runtime/guest/modules/napi-rocksdb.ts` | finish-all-held-aaa-items | W30 regenerated path-independent header
 
 ## Out of reach (held, not rows)
 

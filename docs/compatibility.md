@@ -32,8 +32,9 @@ derives it as PASS on at least 95% of entries that are not native-dependent, aga
 349-entry measurement. 318 of 349 were byte-identical (91.1%); setting aside the eight
 root-path-only and seven TypeError-wording-only families gives 326 of 349 (93.4%). No checked-in
 corpus manifest, per-entry exercise scripts or host/guest triples exist in this tree, so the
-number is a historical measurement, not a reproducible CI gate. Building that gate requires the
-corpus artifacts and at least 14 further byte-identical entries.
+number is a historical measurement, not a reproducible CI gate. The threshold is ceil(0.95 * 349) = 332 entries (95.129%), so building that gate requires the
+corpus artifacts and at least 14 of the 31 non-identical entries becoming byte-identical at that
+fixed denominator; changing the denominator is a metric change, not a pass.
 
 Known softer edges are recorded rather than hidden: `node:util` exposes 22 of the host's 35 names in that measurement, `fs.glob`/`globSync` are absent, and the `vm` `timeout` is enforced for JavaScript loops but not for time inside a native built-in. The `owc-published-tree-typescript-errors` row in the project's PRD ledger records six `tsc --noEmit` errors on a fresh export of `packages/core` (TypeScript 5.6.3); that row is closed with the fix published on `origin/main`, so a fresh export typechecks with exit 0.
 

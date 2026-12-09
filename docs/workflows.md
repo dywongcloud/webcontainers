@@ -243,3 +243,20 @@ guard would break parity. `gm.task_spawn({lang:'agent'})` returned `Invalid API 
 API key`; `gm.health` plus the workflow-subagent route was the working retry. Nine confirmed
 defects were fixed with narrow shipped regression checks, a 39-suite gate and a stronger
 dependency-free CI ledger check. The 33-agent audit was READ-ONLY; no fan-out lane committed.
+
+## W30 run record
+
+`wf_1ecb7440-313` repeated the recursive swarm shape: seven orient lanes (corpus finish line,
+advanced-IPC parity, Next residuals, W28 ceilings split in two, external rows, hygiene), three
+designs (parity-first, witness-first, refutation-first), three judges, three adversarial refuters
+and a completeness critic. Its orient lane measured host Node 24.15 advanced serialization
+directly: cycles, repeated identity and an own `__proto__` key all survive; a throwing cycle guard
+is refuted. The main thread implemented the frame-scoped `{$t:'#', id}` reference table, the
+`Object.defineProperty` own-key writes, a new 8-check host/guest differential suite, the two-step
+worker rebuild and the gate/ledger/docs updates, and a path-independent `node_modules`-label
+fix in `build-napi-guest.mjs` (a clean clone at a different path used to fail `napi-guest --check`
+because the generated header embedded `..` counts from esbuild's metafile). A control run of the SAME suite on the unfixed
+`c1e27ae` tree gave `CHECKS 3 / 8 passed` with a VM abort; the fixed tree gave `8 / 8` and
+`VERDICT ADVANCED_IPC_PARITY_GREEN`. All swarm lanes were READ-ONLY; the implementation clone was
+separate so no lane read a half-edited tree. The >=95 percent corpus gate stays HELD: 332/349
+(95.129%) is the threshold, 318/349 (91.1%) is archived, and no corpus artifacts exist.

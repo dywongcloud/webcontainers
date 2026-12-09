@@ -31,6 +31,18 @@ has no congestion control, retransmission, IPv6 or name resolution (IP literals 
 See `docs/VALIDATION_WITNESSES.md` W22 for the 26-check in-container witness, the 5-check
 edge-state suite and the full ceilings.
 
+## W30: advanced-IPC identity shipped, and what remains held
+
+W30 closes W29's `cpEncode` cycle guard with a frame-scoped reference table plus own
+`__proto__` writes, witnessed by an 8-check host-vs-guest differential and a failing control on
+the unfixed tree. HELD: full structured-clone identity for Date, typed arrays, ArrayBuffer,
+SharedArrayBuffer and MessagePort; symbol keys, getters, proxies and custom prototypes; the
+deliberate top-level `toJSON()`-returning-undefined json-channel divergence; a real-Chrome
+witness of the rebuilt bundle; the >=95 percent corpus gate (332/349 needed, 318/349 archived,
+no corpus artifacts); W28's seven ceilings; `owc-next-dev-build`'s browser-only residuals; the
+five external `ccn-*`/`csig-*` PRD rows; and native Turbopack `createProject`. See
+`docs/VALIDATION_WITNESSES.md` W30 for verbatim witnesses and exact counts.
+
 ## W29: what the fan-out audit left held
 
 W29 closes nine offline defects from the 33-agent audit (empty RELAY_FROM, ICE priority parity,

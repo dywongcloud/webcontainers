@@ -247,7 +247,23 @@ function cpViewClass(value) {
   return 'Uint8Array';
 }
 
+/* Structured clone keeps an own enumerable '__proto__' key as an OWN key without changing the
+   prototype. Plain assignment would hit the __proto__ setter; defineProperty is the same write
+   for every other key, so this one helper covers encode and decode (including array indices). */
+function cpSet(obj, key, value) {
+  Object.defineProperty(obj, key, { value: value, writable: true, enumerable: true, configurable: true });
+}
+
+/* Host V8 serialization is PER FRAME. These two wrappers give each frame its own identity table,
+   so a repeated container is sent once and every further occurrence is a compact back-reference.
+   A cyclic value therefore terminates instead of aborting the QuickJS runtime, and decode puts the
+   SAME object back at every reference. Identity is scoped to plain objects, arrays, Map and Set;
+   Date, typed arrays, ArrayBuffer, SharedArrayBuffer and MessagePort keep their existing tags. */
 function cpEncode(value) {
+  return cpEncodeRef(value, { seen: new Map(), next: 1 });
+}
+
+function cpEncodeRef(value, ctx) {
   if (value === undefined) return { $t: 'u' };
   if (value === null || typeof value === 'string' || typeof value === 'boolean') return value;
   if (typeof value === 'number') {
@@ -260,20 +276,6 @@ function cpEncode(value) {
     throw cloneError;
   }
   if (value instanceof Date) return { $t: 'd', v: value.getTime() };
-  if (value instanceof Map) {
-    var entries = [];
-    value.forEach(function (item, key) {
-      entries.push([cpEncode(key), cpEncode(item)]);
-    });
-    return { $t: 'M', v: entries };
-  }
-  if (value instanceof Set) {
-    var members = [];
-    value.forEach(function (item) {
-      members.push(cpEncode(item));
-    });
-    return { $t: 'S', v: members };
-  }
   if (value instanceof DataView) {
     /* A structured clone keeps the class of a view: host Node 24.15 answers DataView for a DataView
        and Int32Array for an Int32Array, and Uint8Array only for a Buffer. */
@@ -314,44 +316,91 @@ function cpEncode(value) {
     untransferred.name = 'DataCloneError';
     throw untransferred;
   }
-  if (Array.isArray(value)) {
-    return value.map(function (item) {
-      return cpEncode(item);
+  var seen = ctx.seen.get(value);
+  if (seen !== undefined) return { $t: '#', id: seen };
+  var id = ctx.next++;
+  ctx.seen.set(value, id);
+  var shape;
+  if (value instanceof Map) {
+    var entries = [];
+    value.forEach(function (item, key) {
+      entries.push([cpEncodeRef(key, ctx), cpEncodeRef(item, ctx)]);
     });
+    shape = { $t: 'M', v: entries };
+  } else if (value instanceof Set) {
+    var members = [];
+    value.forEach(function (item) {
+      members.push(cpEncodeRef(item, ctx));
+    });
+    shape = { $t: 'S', v: members };
+  } else if (Array.isArray(value)) {
+    shape = value.map(function (item) {
+      return cpEncodeRef(item, ctx);
+    });
+  } else {
+    var out = {};
+    var keys = Object.keys(value);
+    var tagged = false;
+    for (var i = 0; i < keys.length; i++) {
+      if (keys[i] === '$t') tagged = true;
+      cpSet(out, keys[i], cpEncodeRef(value[keys[i]], ctx));
+    }
+    shape = tagged ? { $t: 'o', v: out } : out;
   }
-  var out = {};
-  var keys = Object.keys(value);
-  var tagged = false;
-  for (var i = 0; i < keys.length; i++) {
-    if (keys[i] === '$t') tagged = true;
-    out[keys[i]] = cpEncode(value[keys[i]]);
-  }
-  return tagged ? { $t: 'o', v: out } : out;
+  return { $t: '#', id: id, v: shape };
 }
 
 function cpDecode(value) {
+  return cpDecodeRef(value, { byId: new Map() });
+}
+
+function cpDecodeRef(value, ctx) {
   if (value === null || typeof value !== 'object') return value;
   if (Array.isArray(value)) {
     return value.map(function (item) {
-      return cpDecode(item);
+      return cpDecodeRef(item, ctx);
     });
   }
   if (Object.prototype.hasOwnProperty.call(value, '$t')) {
     switch (value.$t) {
+      /* Register the shell BEFORE descending: a cycle or a repeated sibling resolves to the
+         object already in byId, so decode has the same identity as the host's structured clone. */
+      case '#': {
+        var id = value.id;
+        if (ctx.byId.has(id)) return ctx.byId.get(id);
+        if (!Object.prototype.hasOwnProperty.call(value, 'v')) return undefined;
+        var shape = value.v;
+        var shell;
+        if (Array.isArray(shape)) shell = [];
+        else if (shape !== null && typeof shape === 'object' && shape.$t === 'M') shell = new Map();
+        else if (shape !== null && typeof shape === 'object' && shape.$t === 'S') shell = new Set();
+        else shell = {};
+        ctx.byId.set(id, shell);
+        var decoded = cpDecodeRef(shape, ctx);
+        if (shell instanceof Map) {
+          decoded.forEach(function (item, key) { shell.set(key, item); });
+        } else if (shell instanceof Set) {
+          decoded.forEach(function (item) { shell.add(item); });
+        } else {
+          var shellKeys = Object.keys(decoded);
+          for (var s = 0; s < shellKeys.length; s++) cpSet(shell, shellKeys[s], decoded[shellKeys[s]]);
+        }
+        return shell;
+      }
       case 'u': return undefined;
       case 'x': return Number(value.v);
       case 'n': return BigInt(value.v);
       case 'd': return new Date(value.v);
       case 'M':
         return new Map(value.v.map(function (pair) {
-          return [cpDecode(pair[0]), cpDecode(pair[1])];
+          return [cpDecodeRef(pair[0], ctx), cpDecodeRef(pair[1], ctx)];
         }));
       case 'S':
         return new Set(value.v.map(function (item) {
-          return cpDecode(item);
+          return cpDecodeRef(item, ctx);
         }));
       case 'B': {
-        /* A structured clone keeps the class of a view: host Node 24.15 answers Int32Array for an
+        /* A structured clone keeps the class of a view: host Node 24.15 answers Int32Array for a
            Int32Array and DataView for a DataView, and Uint8Array only for a Buffer, so the class
            the value had where it was posted is part of the clone after all. */
         var raw = Buffer.from(value.v, 'base64');
@@ -379,16 +428,16 @@ function cpDecode(value) {
         return linked;
       }
       case 'AB': {
-        var decoded = Buffer.from(value.v, 'base64');
-        var buffer = new ArrayBuffer(decoded.length);
-        new Uint8Array(buffer).set(decoded);
+        var decodedBuffer = Buffer.from(value.v, 'base64');
+        var buffer = new ArrayBuffer(decodedBuffer.length);
+        new Uint8Array(buffer).set(decodedBuffer);
         return buffer;
       }
       case 'o': {
         var inner = {};
         var innerKeys = Object.keys(value.v);
         for (var j = 0; j < innerKeys.length; j++) {
-          inner[innerKeys[j]] = cpDecode(value.v[innerKeys[j]]);
+          cpSet(inner, innerKeys[j], cpDecodeRef(value.v[innerKeys[j]], ctx));
         }
         return inner;
       }
@@ -398,7 +447,7 @@ function cpDecode(value) {
   var plain = {};
   var plainKeys = Object.keys(value);
   for (var k = 0; k < plainKeys.length; k++) {
-    plain[plainKeys[k]] = cpDecode(value[plainKeys[k]]);
+    cpSet(plain, plainKeys[k], cpDecodeRef(value[plainKeys[k]], ctx));
   }
   return plain;
 }
@@ -419,11 +468,13 @@ function cpEncodeWith(value, list) {
    and undefined own properties, puts null in their array slots, converts Date/Buffer/typed arrays
    and NaN/Infinity/-0, and refuses nested BigInt and circular values with TypeError. Because
    cpJsonMessage returns JSON.parse(JSON.stringify(message)), a json-channel value reaching
-   cpEncode is acyclic by construction and can never abort it with a cycle. Only worker_threads
-   and a channel explicitly asked for 'advanced' (spawn/exec/execFile opts, fork, cluster,
-   _forkChild's serializationMode) hand cpEncode the raw message; cpEncode has NO cycle
-   detection, so a circular value on an advanced channel aborts the whole QuickJS runtime.
-   That abort is PRE-EXISTING on the published tree, which used cpEncode on EVERY channel. */
+   cpEncode is acyclic by construction on the json channel. Worker_threads and a channel
+   explicitly asked for 'advanced' (spawn/exec/execFile opts, fork, cluster, _forkChild's
+   serializationMode) hand cpEncode the raw message; the frame-scoped '#' reference table now
+   preserves cycles and repeated identity for plain objects, arrays, Map and Set, like host V8
+   serialization. Identity for Date, typed arrays, ArrayBuffer, SharedArrayBuffer and MessagePort
+   is still NOT covered, and the top-level toJSON-returning-undefined json-channel divergence is
+   deliberate (see the send guards below): do not claim full structured-clone parity. */
 function cpJsonMessage(message) {
   if (message === undefined) {
     var missing = new TypeError('The "message" argument must be specified');
