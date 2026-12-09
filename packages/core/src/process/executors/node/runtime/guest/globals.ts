@@ -344,9 +344,9 @@ var NAPI_HOST = (function () {
     },
     /*
      * In-container UDP for the udx-native shim. This is the same synchronous virtual-hub
-     * capability the guest's own dgram family uses (net.udpBind/udpSend/udpClose), narrowed to
-     * four operations; no new host capability, wire frame or gateway route is added. The target
-     * is created before the bind, removed on close, and the hold keeps a process whose only
+     * capability the guest's own dgram family uses (net.udpBind/udpSend/udpClose); lookup adds
+     * the guest's existing dns.lookup operation, not a new host capability, wire frame or gateway
+     * route. The target is created before the bind, removed on close, and the hold keeps a process whose only
      * resource is a UDX socket alive until the socket is closed. Deliveries arrive as host
      * macrotasks, so the shim's callbacks never run inside a capability call.
      */
@@ -384,7 +384,26 @@ var NAPI_HOST = (function () {
         try { callCap('net.udpClose', { id: binding.id }); } catch (closeError) {}
         if (binding.held) { holdRef(-1); binding.held = false; }
       },
-      resolve: function (name) { return callCap('net.resolveHost', { name: name }); }
+      resolve: function (name) { return callCap('net.resolveHost', { name: name }); },
+      /* Name resolution for the udx-native shim. A hostname goes through the guest's own
+         dns.lookup operation, the same one net.connect uses: it asks the gateway resolver when
+         the container has one, so gateway-minted names (host.docker.internal, a DHT bootstrap
+         name) resolve and are marked for the hub. An IP literal needs no host operation.
+         Nothing about the gateway's token or config is exposed here; the callback receives
+         only (error, host, family). */
+      lookup: function (name, family, cb) {
+        var literal = /^(?:[0-9]|[1-9][0-9]|1[0-9][0-9]|2[0-4][0-9]|25[0-5])(?:\.(?:[0-9]|[1-9][0-9]|1[0-9][0-9]|2[0-4][0-9]|25[0-5])){3}$/.test(name) ? 4
+          : /^[0-9a-fA-F:.]+$/.test(name) && name.indexOf(':') >= 0 ? 6 : 0;
+        if (literal !== 0 && (family === 0 || family === undefined || family === literal)) {
+          cb(null, name, family || literal);
+          return;
+        }
+        callOp('dns.lookup', { hostname: name, family: family }).then(function (result) {
+          cb(null, result && result.address !== undefined && result.address !== null ? result.address : result, family);
+        }, function (error) {
+          cb(error, null, 0);
+        });
+      }
     },
     /* Babel is the real TypeScript/JSX compiler behind the next-swc shim. It is loaded lazily so a
        process that never loads the add-on does not pay for Next's bundled Babel bundle. */

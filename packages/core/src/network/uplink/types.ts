@@ -3,7 +3,7 @@
  * (optionally) publicly reachable servers through a gateway host. The hub talks to this interface only; GatewayClient (client.ts)
  * is the implementation that speaks owc-gw.v1 to a gateway over one WebSocket.
  */
-import type { Connected, ExposeRequest, Exposed, FetchHead, FetchRequest, InboundOpen } from './protocol';
+import type { Connected, ExposeRequest, Exposed, FetchHead, FetchRequest, InboundOpen, UdpOpened } from './protocol';
 
 export interface UplinkConfig {
     /** ws:// or wss:// URL of the gateway's WebSocket, path included (for the playground: `ws://localhost:5173/__owc/gateway`). */
@@ -76,6 +76,31 @@ export interface UplinkFetch {
     readonly queued: number;
 }
 
+/**
+ * One policy-judged UDP association on a UDP_OPEN wire stream. UDP_OPENED arrives before any UDP_FROM;
+ * CLOSE ends the association and FAIL an unsuccessful one. `consumed` grants the gateway CREDIT for reply
+ * bytes the owner has taken, and the window bounds what the gateway may have in flight on this one stream.
+ */
+export interface UplinkDatagramHandlers {
+    /** The gateway bound its local endpoint; `info` is gateway-minted. */
+    onOpened(info: UdpOpened): void;
+    onData(address: string, port: number, bytes: Uint8Array): void;
+    /** Exactly once, last. `error` is set when the association ended badly. */
+    onClose(error?: UplinkError): void;
+    onDrain?(): void;
+}
+
+export interface UplinkDatagram {
+    /** Queues one datagram per DATA frame; sent when the gateway grants credit. The array must not be reused. */
+    send(bytes: Uint8Array): void;
+    /** Abandons the association with CLOSE. The owner asked for it, so onClose is not called. */
+    destroy(): void;
+    /** The owner took `bytes` of UDP_FROM data: the gateway may send that much more. */
+    consumed(bytes: number): void;
+    /** Datagram bytes sent that have not gone out yet (waiting for credit). */
+    readonly queued: number;
+}
+
 /** An inbound stream already has its peer: the gateway opened it, so CONNECTED is never sent for it. */
 export type UplinkInboundHandlers = Omit<UplinkStreamHandlers, 'onConnected'>;
 
@@ -109,6 +134,8 @@ export interface Uplink {
     resolve(name: string, rrtype: number): Promise<unknown>;
     /** Optional streaming HTTP exchange on a FETCH stream; a typed legacy uplink need not implement it. Returns at once; the outcome arrives on `handlers`. */
     fetch?(request: FetchRequest, handlers: UplinkFetchHandlers): UplinkFetch;
+    /** Optional policy-judged UDP association, one even stream per association; a typed legacy uplink need not implement it. Returns at once; the outcome arrives on `handlers`. */
+    udp?(host: string, port: number, family: 4 | 6, handlers: UplinkDatagramHandlers): UplinkDatagram;
     /** False while the gateway is known to be unreachable, so callers can fall back to what they did before. */
     available(): boolean;
     /** The features the current WELCOME advertised; an empty list before the first session opened. */

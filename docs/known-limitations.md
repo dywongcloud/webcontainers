@@ -31,6 +31,22 @@ has no congestion control, retransmission, IPv6 or name resolution (IP literals 
 See `docs/VALIDATION_WITNESSES.md` W22 for the 26-check in-container witness, the 5-check
 edge-state suite and the full ceilings.
 
+## W23: a policy-judged gateway UDP association, not native external UDP
+
+W23 adds ONE authenticated `owc-gw.v1` UDP association (`UdpOpen`/`UdpOpened`/`UdpFrom`,
+WELCOME feature `udp`). The gateway resolves the host once, judges every resolved address with
+`Policy.evaluate` and `checkPort`, reserves the destination slot, and sends datagrams only to the
+approved address; a reply from any other address or any port other than the judged destination
+port is dropped (`sameAddress` folds `%zone` and `::ffff:` spellings of the same address). The
+virtual hub's non-local `sendUdp`
+branch uses that association only when an `udp`-advertising uplink is configured, and the local
+loopback path is unchanged. Without such an uplink, UDP still never leaves: the old boundary is
+scoped, not removed. Guest `udx_napi_lookup` now routes non-literal names to the gateway-aware
+`dns.lookup` path; only the minted DNS alias and IP literals were witnessed, not a public
+bootstrap name. Witnessed offline against a host-side LAN-address `node:dgram` echo node with a
+narrow allow rule; public DHT bootstrap nodes reached over the internet, native UDX wire interop
+with remote peers, holepunching/NAT traversal and `relayThrough` are NOT claimed.
+
 ## Guest `fetch` is not browser or host undici parity
 
 Node's `fetch` is built on undici, an HTTP/1.1 client written for Node. This container serves **its own undici module over its own `http`/`https` client** (`packages/core/src/process/executors/node/runtime/guest/modules/undici.ts`), so a program cannot assume host-Node or browser `fetch`, connection or stream behaviour. The host-undici parity surface that the container does **not** promise is the upstream undici spec-compliance list: no CORS check or preflight by default, forbidden-header constraints removed, `redirect: 'manual'` returning the real 3xx rather than an `opaqueredirect`, a five-layer `Content-Encoding` cap, and Node-only stream extensions such as `request.duplex`. On `origin/main` the measured differences are:

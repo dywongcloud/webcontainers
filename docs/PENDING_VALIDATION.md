@@ -9,7 +9,7 @@ no-reload witness for a gateway-ONLY restart: its page origin is a harness-only 
 it does NOT cover restarting the published Vite plugin. W2's browser runs used a stale worker
 bundle through two wrong workspace links; W9 is the corrected-bundle re-run to cite.
 
-Witnesses: W1 `node scripts/check-uplink-gate.mjs` (32 suites from W22, default offline; W13 quotes the earlier 22-suite and W17 the 24-suite stdout verbatim; one `OWC_LIVE=1` run of the 22-suite gate was green on this host but its stdout is NOT quoted in this ledger);
+Witnesses: W1 `node scripts/check-uplink-gate.mjs` (33 suites from W23, default offline; W13 quotes the earlier 22-suite and W17 the 24-suite stdout verbatim; one `OWC_LIVE=1` run of the 22-suite gate was green on this host but its stdout is NOT quoted in this ledger);
 W2 real Chrome on :5173 (PG_OK, REDIS_OK, DENIED, TLS_OK, REST_OK, EXPOSE :3000, host-side 200, /info 421; pre-link-correction bundle);
 W3 `check-container-bridge.mts` (container.expose + gateway restart with a new token in a Node-hosted container);
 W4 `tsc --noEmit` for gateway, core, api, playground app and playground node;
@@ -31,6 +31,7 @@ W19 reduced-stack WASM (3 pages/196608 B), 24-check footprint suite, lookup-sign
 W20 QUIC/HTTP3 presence: `check-quic-present.mts` (12 checks, two authority forms), `build-quic-guest.mjs --check`, the localhost UDP-family fix and the recursive swarm `wf_8fdd1bd1-fff`;
 W21 Web3: `check-web3.mts` (33 checks), the `owc:internal/web3` guest built-in, Ethereum/Solana JSON-RPC and Chainlink/REST oracle fixtures through a real gateway, and the recursive swarm `wf_4af7be8a-27f`.
 W22 Hyperswarm: `check-hyperswarm.mts` (26 checks), `check-udx-shim.mts` (5 checks), the `udx-native` and extended sodium Node-API shims, an offline JS/JSON-only npm fixture and three local HyperDHT nodes with a two-way Noise/secretstream payload in one real container.
+W23 remote hyperswarm: `check-remote-hyperswarm.mts` (31 checks), the policy-judged `owc-gw.v1` UDP association (`UdpOpen`/`UdpOpened`/`UdpFrom`), gateway/host `dgram` relay, hub external `sendUdp` branch, `udx_napi_lookup` DNS path and the offline LAN-address UDP fixture.
 
 ## Changed files
 
@@ -263,6 +264,27 @@ whole-tree `check-staged-secrets.mjs` certification against `17d750a` passes on 
 - `packages/core/src/process/executors/node/runtime/guest/modules/napi-sodium.ts` | get-hyperswarm-working-end-to-end | W22 regenerated sodium guest module
 - `packages/core/src/process/executors/node/runtime/guest/modules/napi-canvas.ts` | get-hyperswarm-working-end-to-end | W22 regenerated header (script bytes unchanged)
 - `packages/core/src/process/executors/node/runtime/guest/modules/napi-sharp.ts` | get-hyperswarm-working-end-to-end | W22 regenerated header (script bytes unchanged)
+
+## W23 remote hyperswarm files (connect-with-remote-hyperswarm-nodes-seamlessly)
+
+- `AGENTS.md` | connect-with-remote-hyperswarm-nodes-seamlessly | W23 (33-suite / W9-W23 pointers, under 30000 bytes)
+- `docs/PENDING_VALIDATION.md` | connect-with-remote-hyperswarm-nodes-seamlessly | W1/W23 witness lines + ledger
+- `docs/VALIDATION_WITNESSES.md` | connect-with-remote-hyperswarm-nodes-seamlessly | W23 complete gate stdout + ceilings
+- `docs/known-limitations.md` | connect-with-remote-hyperswarm-nodes-seamlessly | W23 scoped UDP boundary
+- `docs/workflows.md` | connect-with-remote-hyperswarm-nodes-seamlessly | W23 panel run record
+- `packages/gateway/src/protocol.ts` | connect-with-remote-hyperswarm-nodes-seamlessly | W23 UdpOpen/UdpOpened/UdpFrom + strict codecs
+- `packages/gateway/src/udp.ts` | connect-with-remote-hyperswarm-nodes-seamlessly | W23 policy-judged UdpStream
+- `packages/gateway/src/server.ts` | connect-with-remote-hyperswarm-nodes-seamlessly | W23 dispatch, limits, WELCOME feature, datagram hook
+- `packages/core/src/network/uplink/protocol.ts` | connect-with-remote-hyperswarm-nodes-seamlessly | W23 generated protocol copy
+- `packages/core/src/network/uplink/types.ts` | connect-with-remote-hyperswarm-nodes-seamlessly | W23 Uplink.udp contract
+- `packages/core/src/network/uplink/client.ts` | connect-with-remote-hyperswarm-nodes-seamlessly | W23 GatewayClient.udp arm
+- `packages/core/src/network/virtual/hub.ts` | connect-with-remote-hyperswarm-nodes-seamlessly | W23 external sendUdp branch + association ownership
+- `packages/core/src/process/executors/node/runtime/guest/globals.ts` | connect-with-remote-hyperswarm-nodes-seamlessly | W23 NAPI_HOST.udp.lookup
+- `packages/core/src/napi/udx-native/state.ts` | connect-with-remote-hyperswarm-nodes-seamlessly | W23 UdpHost.lookup
+- `packages/core/src/napi/udx-native/runtime.ts` | connect-with-remote-hyperswarm-nodes-seamlessly | W23 udx_napi_lookup DNS path
+- `packages/core/src/process/executors/node/runtime/guest/modules/napi-udx-native.ts` | connect-with-remote-hyperswarm-nodes-seamlessly | W23 regenerated shim bundle
+- `packages/core/scripts/check-remote-hyperswarm.mts` | connect-with-remote-hyperswarm-nodes-seamlessly | W23 (29 checks)
+- `packages/core/scripts/check-uplink-gate.mjs` | connect-with-remote-hyperswarm-nodes-seamlessly | W23 (33 suites, check-remote-hyperswarm floor 31)
 
 ## Out of reach (held, not rows)
 

@@ -8,6 +8,8 @@
  *
  * Flow control is per stream: a stream may have the gateway's window of bytes in flight (writes wait in a queue for credit) and
  * grants credit back as its owner takes what arrived (`consumed`), so a guest that reads slowly slows only its own connection.
+ * A UDP association uses the same window in both directions, but spends it on whole datagrams: one DATA frame out, one UDP_FROM
+ * frame in, so a datagram is never split across frames.
  *
  * Exposures are separate capabilities. An even control stream carries EXPOSE, EXPOSED, UNEXPOSE and the final CLOSE; odd streams
  * carry INBOUND and then an ordinary duplex relay. Every value shown to the guest (id, host, port, url, label) comes from the
@@ -18,6 +20,7 @@ import type {
     Uplink, UplinkConfig, UplinkError, UplinkStream, UplinkStreamHandlers,
     UplinkInbound, UplinkInboundHandlers, UplinkExposure, UplinkExposureHandlers,
     UplinkFetch, UplinkFetchHandlers,
+    UplinkDatagram, UplinkDatagramHandlers,
 } from './types';
 
 interface SocketLike {
@@ -104,6 +107,13 @@ function validFetchHandlers(value: unknown): value is UplinkFetchHandlers {
         && typeof handlers.onEnd === 'function' && typeof handlers.onClose === 'function';
 }
 
+function validDatagramHandlers(value: unknown): value is UplinkDatagramHandlers {
+    if (value === null || typeof value !== 'object') return false;
+    const handlers = value as Partial<UplinkDatagramHandlers>;
+    return typeof handlers.onOpened === 'function' && typeof handlers.onData === 'function'
+        && typeof handlers.onClose === 'function';
+}
+
 function validInboundHandlers(value: unknown): value is UplinkInboundHandlers {
     if (value === null || typeof value !== 'object') return false;
     const handlers = value as Partial<UplinkInboundHandlers>;
@@ -139,6 +149,15 @@ function validExposed(value: unknown, request: { kind: 'tcp' | 'http'; targetPor
     if (info.port !== null && (!Number.isInteger(info.port) || (info.port as number) < 0 || (info.port as number) > 65535)) return false;
     if (info.url !== null && typeof info.url !== 'string') return false;
     return true;
+}
+
+/** UDP_OPENED is untrusted input: its shape is checked, and its endpoint stays exactly what the gateway minted. */
+function validUdpOpened(value: unknown): value is P.UdpOpened {
+    if (value === null || typeof value !== 'object') return false;
+    const info = value as Partial<P.UdpOpened>;
+    return typeof info.address === 'string' && info.address.length > 0 && info.address.length <= 253
+        && Number.isInteger(info.port) && (info.port as number) >= 1 && (info.port as number) <= 65535
+        && (info.family === 4 || info.family === 6);
 }
 
 function validInboundOpen(value: unknown): value is P.InboundOpen {
@@ -317,6 +336,57 @@ class RefusedFetch implements UplinkFetch {
     consumed(): void {}
 }
 
+/** One UDP association: a Stream for the session lifecycle plus an atomic one-datagram-per-DATA pump. */
+interface DatagramState {
+    readonly id: number;
+    readonly stream: Stream;
+    readonly host: string;
+    readonly port: number;
+    readonly family: 4 | 6;
+    readonly handlers: UplinkDatagramHandlers;
+    /** Each entry is ONE datagram: it is never split across DATA frames. */
+    readonly queue: Uint8Array[];
+    queued: number;
+    opened: boolean;
+    /** UDP_FROM bytes the owner has not yet taken: the gateway may never have more than the window in flight. */
+    unconsumed: number;
+    settled: boolean;
+    /** Datagrams were held back for credit when send() returned: `onDrain` is owed when they have all gone out. */
+    blocked: boolean;
+}
+
+/** The owner's capability for one UDP association; the datagram pump keeps its own queue and credit. */
+class DatagramHandle implements UplinkDatagram {
+    constructor(private readonly client: GatewayClient, private readonly state: DatagramState) {}
+    get queued(): number { return this.state.queued; }
+    send(bytes: Uint8Array): void {
+        const state = this.state;
+        if (state.settled || bytes.length === 0 || bytes.length > this.client.maxFrame) return;
+        state.queue.push(bytes);
+        state.queued += bytes.length;
+        this.client.pumpDatagrams(state);
+        if (state.queued > 0) state.blocked = true;
+    }
+    destroy(): void { this.client.abandonDatagram(this.state); }
+    consumed(bytes: number): void {
+        if (!Number.isFinite(bytes) || bytes <= 0) return;
+        const granted = Math.min(bytes, this.state.unconsumed);
+        this.state.unconsumed -= granted;
+        if (granted > 0) this.state.stream.consumed(granted);
+    }
+}
+
+/** A datagram association that cannot even be allocated still reports exactly one close, as any other stream does. */
+class RefusedDatagram implements UplinkDatagram {
+    readonly queued = 0;
+    constructor(handlers: UplinkDatagramHandlers, error: UplinkError) {
+        queueMicrotask(() => { invoke(() => handlers.onClose(error)); });
+    }
+    send(): void {}
+    destroy(): void {}
+    consumed(): void {}
+}
+
 interface Desire {
     readonly id: number;
     readonly request: { kind: 'tcp' | 'http'; targetPort: number };
@@ -386,6 +456,7 @@ export class GatewayClient implements Uplink {
     private welcome: P.Welcome | null = null;
     private readonly streams = new Map<number, Stream>();
     private readonly fetchStreams = new Map<number, FetchState>();
+    private readonly datagramStreams = new Map<number, DatagramState>();
     private readonly queries = new Map<number, { resolve(value: unknown): void; reject(error: UplinkError): void }>();
     /** One even control stream per exposure request in this session, keyed by that stream's id. */
     private readonly controls = new Map<number, ControlState>();
@@ -601,6 +672,160 @@ export class GatewayClient implements Uplink {
         }
     }
 
+    /**
+     * One policy-judged UDP association on an even UDP_OPEN stream. The host, port and family are validated
+     * against the SAME decoder the gateway uses, so an invalid shape never reaches the wire; the outcome
+     * arrives on handlers (UDP_OPENED, UDP_FROM, then one close).
+     */
+    udp(host: string, port: number, family: 4 | 6, handlers: UplinkDatagramHandlers): UplinkDatagram {
+        if (!validDatagramHandlers(handlers as unknown)) return new RefusedDatagram({ onOpened: () => {}, onData: () => {}, onClose: () => {} }, { code: 'EINVAL', message: 'a datagram association needs handlers' });
+        const refused = (error: UplinkError): UplinkDatagram => new RefusedDatagram(handlers, error);
+        if (this.closed) return refused({ code: 'ECONNRESET', message: 'the gateway client was closed' });
+        let clean: P.UdpOpen | null;
+        try {
+            clean = typeof host === 'string' && Number.isInteger(port) && (family === 4 || family === 6)
+                ? P.decodeUdpOpen(P.encodeUdpOpen(host, port, family)) : null;
+        } catch { clean = null; }
+        if (clean === null) return refused({ code: 'EINVAL', message: 'the datagram association has an invalid shape' });
+        const id = this.allocate();
+        if (id === null) return refused({ code: 'ENOBUFS', message: 'too many streams through the gateway' });
+        const stream = new Stream(id, '', 0, 0, null, this);
+        const state: DatagramState = {
+            id, stream, host: clean.host, port: clean.port, family: clean.family, handlers,
+            queue: [], queued: 0, opened: false, unconsumed: 0, settled: false, blocked: false,
+        };
+        this.streams.set(id, stream);
+        this.datagramStreams.set(id, state);
+        void this.startDatagram(state);
+        return new DatagramHandle(this, state);
+    }
+
+    /** The owner gave up on a datagram association: one CLOSE, no close callback. */
+    abandonDatagram(state: DatagramState): void {
+        if (state.settled) return;
+        state.settled = true;
+        this.datagramStreams.delete(state.id);
+        state.queue.length = 0;
+        state.queued = 0;
+        this.abandon(state.stream);
+    }
+
+    private async startDatagram(state: DatagramState): Promise<void> {
+        try {
+            await this.ready();
+        } catch (error) {
+            this.settleDatagram(state, error as UplinkError);
+            return;
+        }
+        if (state.settled) return;
+        const welcome = this.welcome;
+        if (welcome === null || !welcome.features.includes('udp')) {
+            this.settleDatagram(state, { code: 'ENOTSUP', message: 'the gateway does not advertise a datagram feature' });
+            return;
+        }
+        state.stream.state = 'open';
+        state.stream.sendCredit = welcome.window;
+        this.sendFrame(P.Type.UdpOpen, state.id, P.encodeUdpOpen(state.host, state.port, state.family));
+    }
+
+    /** Spends whole datagrams only: a frame is never part of a datagram, so credit cannot split one. */
+    pumpDatagrams(state: DatagramState): void {
+        if (state.settled || !state.opened || state.stream.state !== 'open') return;
+        while (state.queue.length > 0) {
+            const head = state.queue[0];
+            if (head.length > state.stream.sendCredit || head.length > this.maxFrame) break;
+            this.sendFrame(P.Type.Data, state.id, head);
+            state.stream.sendCredit -= head.length;
+            state.queued -= head.length;
+            state.queue.shift();
+        }
+        if (state.blocked && state.queued === 0) {
+            state.blocked = false;
+            invoke(() => state.handlers.onDrain?.());
+        }
+    }
+
+    /** Exactly one terminal close callback for a datagram association, after its stream is retired. */
+    private settleDatagram(state: DatagramState, error?: UplinkError): void {
+        if (state.settled) return;
+        state.settled = true;
+        this.datagramStreams.delete(state.id);
+        state.queue.length = 0;
+        state.queued = 0;
+        this.finish(state.stream, error);
+        invoke(() => state.handlers.onClose(error));
+    }
+
+    private failDatagram(state: DatagramState, error: UplinkError, reset: boolean): void {
+        if (state.settled) return;
+        this.sendFrame(P.Type.Close, state.id, P.encodeReason(reset ? P.Reason.Reset : P.Reason.Protocol, error.message));
+        this.settleDatagram(state, error);
+    }
+
+    private receiveDatagram(state: DatagramState, frame: P.Frame): void {
+        if (state.settled) return;
+        const window = this.welcome?.window ?? 65536;
+        switch (frame.type) {
+            case P.Type.UdpOpened: {
+                if (state.opened) {
+                    this.failDatagram(state, { code: 'EPROTO', message: 'the gateway opened the datagram association twice' }, true);
+                    return;
+                }
+                let info: P.UdpOpened;
+                try { info = P.json<P.UdpOpened>(frame.payload); }
+                catch { this.failDatagram(state, { code: 'EPROTO', message: 'the gateway sent an invalid UDP_OPENED payload' }, true); return; }
+                if (!validUdpOpened(info)) {
+                    this.failDatagram(state, { code: 'EPROTO', message: 'the gateway sent an invalid UDP_OPENED payload' }, true);
+                    return;
+                }
+                state.opened = true;
+                if (!invoke(() => state.handlers.onOpened(info))) {
+                    this.failDatagram(state, handlerFailure('a datagram handler failed'), true);
+                    return;
+                }
+                /* Datagrams written before UDP_OPENED waited for the association to exist. */
+                this.pumpDatagrams(state);
+                return;
+            }
+            case P.Type.UdpFrom: {
+                const datagram = P.decodeUdpFrom(frame.payload);
+                if (datagram === null || !state.opened || datagram.bytes.length > this.maxFrame
+                    || state.unconsumed + datagram.bytes.length > window) {
+                    this.failDatagram(state, { code: 'EPROTO', message: 'the gateway sent an invalid datagram or more in flight than the window granted' }, true);
+                    return;
+                }
+                state.unconsumed += datagram.bytes.length;
+                if (!invoke(() => state.handlers.onData(datagram.address, datagram.port, datagram.bytes))) {
+                    this.failDatagram(state, handlerFailure('a datagram handler failed'), true);
+                }
+                return;
+            }
+            case P.Type.Credit: {
+                const granted = P.decodeCredit(frame.payload);
+                if (state.stream.sendCredit + granted > window) {
+                    this.failDatagram(state, { code: 'EPROTO', message: 'credit above the window' }, true);
+                    return;
+                }
+                state.stream.sendCredit += granted;
+                this.pumpDatagrams(state);
+                return;
+            }
+            case P.Type.Close: {
+                const { reason, detail } = P.decodeReason(frame.payload);
+                const clean = reason === P.Reason.Ok || reason === P.Reason.Voluntary;
+                this.settleDatagram(state, clean ? undefined : errorFor(reason, detail, 'the datagram association was closed by the gateway'));
+                return;
+            }
+            case P.Type.Fail: {
+                const { reason, detail } = P.decodeReason(frame.payload);
+                this.settleDatagram(state, errorFor(reason, detail, 'the gateway could not open the datagram association'));
+                return;
+            }
+            default:
+                return;
+        }
+    }
+
     close(): void {
         if (this.closed) return;
         this.closed = true;
@@ -671,12 +896,13 @@ export class GatewayClient implements Uplink {
 
     /** Even ids are never reused while a stream, query or control still holds them. */
     private allocate(): number | null {
-        const limit = this.streams.size + this.fetchStreams.size + this.queries.size + this.controls.size + 1;
+        const limit = this.streams.size + this.fetchStreams.size + this.datagramStreams.size + this.queries.size + this.controls.size + 1;
         for (let attempt = 0; attempt <= limit; attempt++) {
             const id = this.nextId;
             this.nextId += 2;
             if (this.nextId > 0xfffffffe) this.nextId = 2;
-            if (id !== 0 && !this.streams.has(id) && !this.fetchStreams.has(id) && !this.queries.has(id) && !this.controls.has(id)) return id;
+            if (id !== 0 && !this.streams.has(id) && !this.fetchStreams.has(id) && !this.datagramStreams.has(id)
+                && !this.queries.has(id) && !this.controls.has(id)) return id;
         }
         return null;
     }
@@ -815,6 +1041,7 @@ export class GatewayClient implements Uplink {
         this.streams.clear();
         for (const stream of streams) this.finish(stream, error, false);
         for (const state of [...this.fetchStreams.values()]) this.settleFetch(state, error);
+        for (const state of [...this.datagramStreams.values()]) this.settleDatagram(state, error);
         const queries = [...this.queries.values()];
         this.queries.clear();
         for (const query of queries) query.reject(error);
@@ -1205,6 +1432,8 @@ export class GatewayClient implements Uplink {
         if (control !== undefined) { this.receiveControl(control, frame); return; }
         const fetch = this.fetchStreams.get(frame.stream);
         if (fetch !== undefined) { this.receiveFetch(fetch, frame); return; }
+        const datagram = this.datagramStreams.get(frame.stream);
+        if (datagram !== undefined) { this.receiveDatagram(datagram, frame); return; }
         const query = this.queries.get(frame.stream);
         if (query !== undefined) {
             if (frame.type === P.Type.Resolved) {

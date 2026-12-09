@@ -1,8 +1,8 @@
 /**
  * The 33 functions of udx-native 1.22.3's Node-API binding (binding.cc:1798-1830)
- * in JavaScript, over the four-operation UDP surface of NAPI_HOST.
+ * in JavaScript, over the UDP surface of NAPI_HOST (bind/send/close/lookup).
  *
- * Scope: in-container loopback UDP only. Raw datagrams (dht-rpc) go straight to
+ * Scope: UDP over the guest hub, with names resolved by the guest's DNS path. Raw datagrams (dht-rpc) go straight to
  * the UDXSocket 'message' event. Datagrams with the OWCU magic carry this shim's
  * own stream framing (see frames.ts); both ends of a stream are this shim, so
  * there is NO native UDX wire interop, congestion control, retransmission,
@@ -58,6 +58,14 @@ function ipFamily(text: string): number {
     if (/^(?:[0-9]|[1-9][0-9]|1[0-9][0-9]|2[0-4][0-9]|25[0-5])(?:\.(?:[0-9]|[1-9][0-9]|1[0-9][0-9]|2[0-4][0-9]|25[0-5])){3}$/.test(text)) return 4;
     if (/^[0-9a-fA-F:.]+$/.test(text) && text.indexOf(':') >= 0) return 6;
     return 0;
+}
+
+/** getaddrinfo's EAI_NONAME, with the underlying DNS failure's text retained for the caller. */
+function lookupNoname(name: string, cause?: unknown): Error {
+    const detail = cause instanceof Error ? cause.message : cause === undefined || cause === null ? '' : String(cause);
+    const error = new Error('EAI_NONAME: ' + name + (detail === '' ? '' : ' (' + detail + ')'));
+    (error as Error & { code: string }).code = 'EAI_NONAME';
+    return error;
 }
 
 export function createFunctions(host: NapiHost): Record<string, BindingFunction> {
@@ -518,20 +526,33 @@ export function createFunctions(host: NapiHost): Record<string, BindingFunction>
             return 0;
         },
 
-        /* Only IP literals resolve: the shim has no name-resolution capability.
-           The witnessed flow uses IPv4 literals ('127.0.0.1'). */
+        /* IP literals still resolve locally; a hostname is resolved by host.udp.lookup, the
+           guest's gateway-aware DNS path. A name DNS cannot answer keeps getaddrinfo's
+           EAI_NONAME refusal rather than turning into an unhandled rejection. */
         udx_napi_lookup(udxHandle, req, hostname, family, ctx, onlookup) {
             const cb = callback(onlookup);
             const timers = udxState(udxHandle).timers;
             const name = text(hostname);
             const wanted = number(family);
             const literal = ipFamily(name);
-            if (literal === 0 || (wanted !== 0 && wanted !== literal)) {
-                const error = new Error('EAI_NONAME: no name resolution in this container: ' + name);
-                timers.later(() => cb.call(ctx, error, null, 0));
+            if (literal !== 0 && (wanted === 0 || wanted === literal)) {
+                timers.later(() => cb.call(ctx, null, name, wanted !== 0 ? wanted : literal));
                 return;
             }
-            timers.later(() => cb.call(ctx, null, name, wanted !== 0 ? wanted : literal));
+            if (literal !== 0) {
+                /* A literal of the wrong family is not a name the resolver can answer. */
+                timers.later(() => cb.call(ctx, lookupNoname(name), null, 0));
+                return;
+            }
+            try {
+                host.udp.lookup(name, wanted, (error, resolvedHost, resolvedFamily) => {
+                    const failure = error === null || error === undefined ? null : lookupNoname(name, error);
+                    /* The same one-shot guest macrotask discipline as every other callback. */
+                    timers.later(() => cb.call(ctx, failure, resolvedHost, resolvedFamily));
+                });
+            } catch (error) {
+                timers.later(() => cb.call(ctx, lookupNoname(name, error), null, 0));
+            }
         },
 
         udx_napi_interface_event_init(udxHandle, handle, ctx, onevent, onclose) {

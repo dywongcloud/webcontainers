@@ -4,7 +4,9 @@
  *
  * Nothing leaves the browser by itself. A connect or send to an address that is not local to the
  * container fails (ENETUNREACH) or is dropped, as UDP is -- unless an uplink (a gateway host the
- * embedder configured, see network/uplink) carries TCP connections out; UDP never leaves.
+ * embedder configured, see network/uplink) carries TCP connections out or, when it advertises the
+ * `udp` feature, one policy-judged UDP association per guest socket and destination. UDP without
+ * such an uplink never leaves.
  * "Local" means the loopback range
  * (127.0.0.0/8, ::1, localhost), the wildcard, and any address registered with registerHost.
  * Names resolve through that table first; the guest falls back to dns.lookup for any other name.
@@ -13,7 +15,8 @@
  * inside its own host call.
  */
 /// <reference lib="es2021.weakref" />
-import type { Uplink, UplinkStream } from '../uplink/types';
+import type { Uplink, UplinkDatagram, UplinkStream } from '../uplink/types';
+import type { UdpOpened } from '../uplink/protocol';
 import type { ListenerEvent, ListenerInfo, ListenerObserver } from './host-http';
 import { attachNicToNetwork, type NicAttachment, type VirtualNic } from './nic';
 /** The same lifecycle types are part of the hub's surface as well as the host-http helper's. */
@@ -112,6 +115,25 @@ interface ExternalLink {
     held: Array<{ name: string; payload?: unknown; bytes?: Uint8Array; endpoint?: Endpoint }>;
     /** write() answered 'wait': the guest gets 'drain' when the uplink's queue is short again. */
     waiting: boolean;
+}
+
+/**
+ * One policy-judged gateway UDP association. It belongs to exactly one guest UDP socket and one
+ * (host, port, family) destination: the gateway resolved and judged that destination when the
+ * association opened, so a later datagram for it reuses the one stream instead of opening another.
+ */
+interface UdpAssociation {
+    key: string;
+    socket: Listener;
+    ownerPid: number;
+    host: string;
+    port: number;
+    family: 4 | 6;
+    /** Set as soon as `uplink.udp` returns; a handler may run before that on a synchronous uplink. */
+    datagram?: UplinkDatagram;
+    /** The gateway-minted local endpoint, kept as bounded state only: no log and no guest event. */
+    opened?: UdpOpened;
+    closed: boolean;
 }
 
 /** errno values (macOS numbering, like the rest of this hub) for the codes an uplink failure can carry. */
@@ -263,6 +285,8 @@ export class VirtualNetwork {
     /** Explicit subscribers to the lifecycle of every TCP listener and UDP socket in this hub. */
     private listenerObservers = new Set<ListenerObserver>();
     private uplink?: Uplink;
+    /** Gateway UDP associations, keyed by (socket id, host text, port, family); per hub, never global. */
+    private udpAssociations = new Map<string, UdpAssociation>();
     /** Names the gateway answers itself (host.docker.internal): dialled by name even though their address is a loopback one. */
     private readonly gatewayNames = new Set<string>();
     private nextId = 1;
@@ -317,6 +341,9 @@ export class VirtualNetwork {
 
     /** Gives the container a way out: connects to addresses that are not local go through `uplink` instead of failing ENETUNREACH. */
     setUplink(uplink: Uplink | undefined): void {
+        /* An association belongs to one uplink session: swapping or removing the uplink closes them
+           all, so no gateway-held datagram socket outlives the client that opened it. */
+        if (uplink !== this.uplink) this.forgetUdpAssociations(() => true);
         this.uplink = uplink;
     }
 
@@ -443,6 +470,7 @@ export class VirtualNetwork {
     closeUdp(id: number): void {
         const socket = this.udpSockets.get(id);
         this.udpSockets.delete(id);
+        this.forgetUdpAssociations((association) => association.socket.id === id);
         if (socket !== undefined) this.notifyListeners({ kind: 'close', info: listenerInfo(socket) });
     }
 
@@ -822,8 +850,9 @@ export class VirtualNetwork {
     }
 
     /**
-     * Sends a datagram to a bound UDP socket of the same family. Undeliverable datagrams are
-     * dropped, as UDP does; the return value says whether a receiver existed.
+     * Sends a datagram to a bound UDP socket of the same family, or out through one policy-judged
+     * gateway association when the destination is not local. Undeliverable datagrams are dropped, as
+     * UDP does; the return value says whether a receiver (or an uplink association) existed.
      */
     sendUdp(options: { socketId: number; address: string; port: number; data: Uint8Array }): boolean {
         const socket = this.udpSockets.get(options.socketId);
@@ -856,7 +885,7 @@ export class VirtualNetwork {
             throw new VirtualNetworkError('EADDRNOTAVAIL', `send EADDRNOTAVAIL ${options.address}:${options.port}`);
         }
         const destination = this.hubDestination(mapped ?? options.address);
-        if (!this.isLocal(destination)) return false;
+        if (!this.isLocal(destination)) return this.sendUdpExternal(socket, destination, options);
         const family: VirtualFamily = mapped === null ? hubFamilyOf(destination) : 'IPv4';
         const receiver = this.findEndpoint('udp', family, destination, options.port);
         if (!receiver) return false;
@@ -867,6 +896,91 @@ export class VirtualNetwork {
             port: socket.port,
         }, undefined, undefined, options.data);
         return true;
+    }
+
+    /**
+     * Sends one datagram through the gateway's UDP association for this (socket, host, port, family).
+     * `uplink.udp` returns at once, so this stays synchronous: the gateway resolves and judges `host`
+     * once (the capability passes only an address), and replies arrive later on `onData`. No uplink
+     * or no `udp` method keeps the old silent drop. The returned `true` means the association
+     * ACCEPTED the datagram, not that it arrived: on a legacy gateway whose WELCOME lacks `udp`
+     * the client settles ENOTSUP after its lazy session opens and drops this first queued datagram.
+     */
+    private sendUdpExternal(
+        socket: Listener,
+        host: string,
+        options: { socketId: number; address: string; port: number; data: Uint8Array },
+    ): boolean {
+        const uplink = this.uplink;
+        /* The client opens the WebSocket on this first use and reads the WELCOME features then;
+           it refuses ENOTSUP when the gateway does not advertise `udp`. Gating on features()
+           here would read the empty pre-session list and drop the datagram that opens it. */
+        if (uplink === undefined || !uplink.available() || typeof uplink.udp !== 'function') return false;
+        const port = options.port;
+        const family: 4 | 6 = hubFamilyOf(host) === 'IPv6' ? 6 : 4;
+        const key = JSON.stringify([socket.id, host, port, family]);
+        let association = this.udpAssociations.get(key);
+        if (association === undefined) {
+            association = {
+                key, socket, ownerPid: socket.ownerPid, host, port, family, closed: false,
+            };
+            const created = association;
+            /* Registered before `udp` is called, so a synchronous onClose can forget it; handlers
+               never outlive the guest socket, and no module-global state is involved. */
+            this.udpAssociations.set(key, created);
+            try {
+                created.datagram = uplink.udp(host, port, family, {
+                    onOpened: (info) => {
+                        if (this.udpAssociations.get(key) === created && !created.closed) created.opened = info;
+                    },
+                    onData: (address, fromPort, bytes) => {
+                        if (created.closed || this.udpAssociations.get(key) !== created
+                            || this.udpSockets.get(socket.id) !== socket) return;
+                        /* The remote address and port are exactly what the gateway reported: a DHT
+                           reply is accepted only when res.from equals the req.to it was sent to. The
+                           local-only udpPeerAddress folding must not rewrite these. */
+                        this.schedule(socket.ownerPid, socket.targetId, 'message',
+                            { address, port: fromPort }, undefined,
+                            () => created.datagram?.consumed(bytes.length), bytes);
+                    },
+                    onClose: () => this.forgetUdpAssociation(created, false),
+                });
+            } catch (error) {
+                this.forgetUdpAssociation(created, false);
+                throw error;
+            }
+        }
+        /* A gateway that closed the association in the meantime is gone from the table, so it is
+           never used again; the next send opens a fresh policy-judged one. */
+        if (association.closed || this.udpAssociations.get(key) !== association
+            || this.udpSockets.get(socket.id) !== socket) return false;
+        const datagram = association.datagram;
+        if (datagram === undefined) {
+            this.forgetUdpAssociation(association, false);
+            return false;
+        }
+        try {
+            datagram.send(options.data);
+        } catch {
+            this.forgetUdpAssociation(association, true);
+            return false;
+        }
+        return true;
+    }
+
+    /** Forgets one association; `destroy` also closes its gateway end when the guest asked for it. */
+    private forgetUdpAssociation(association: UdpAssociation, destroy: boolean): void {
+        if (association.closed) return;
+        association.closed = true;
+        if (this.udpAssociations.get(association.key) === association) this.udpAssociations.delete(association.key);
+        if (destroy) association.datagram?.destroy();
+    }
+
+    /** Destroys and forgets every association the predicate selects, from a snapshot of the table. */
+    private forgetUdpAssociations(match: (association: UdpAssociation) => boolean): void {
+        for (const association of [...this.udpAssociations.values()]) {
+            if (match(association)) this.forgetUdpAssociation(association, true);
+        }
     }
 
     /** Owner pid of a listener, UDP socket or connection; undefined once it is gone. */
@@ -896,6 +1010,7 @@ export class VirtualNetwork {
             this.udpSockets.delete(socket.id);
             infos.push(listenerInfo(socket));
         }
+        this.forgetUdpAssociations((association) => association.ownerPid === pid);
         for (const connection of [...this.connections.values()]) {
             if (connection.local.ownerPid === pid) this.destroy(connection.id);
         }

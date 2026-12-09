@@ -15,6 +15,7 @@
  * It does not terminate TLS: bytes of an https or database-over-TLS connection pass through as the container's TLS engine wrote them.
  */
 import { randomBytes } from 'node:crypto';
+import { createSocket, type Socket as DgramSocket } from 'node:dgram';
 import dns from 'node:dns';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import net from 'node:net';
@@ -26,11 +27,12 @@ import { FetchStream, type FetchSession } from './fetch-stream.js';
 import { CreditBatcher, InboundRegistry, InboundStream, RelayStream, type InboundSession, type PublicBase, type RelayDeps } from './inbound.js';
 import { type Candidate, classifyAddress, Policy, type PolicyOptions } from './policy.js';
 import * as P from './protocol.js';
+import { UdpStream, type DatagramFactory, type UdpDeps, type UdpSession } from './udp.js';
 
 export interface Limits {
 	maxSessions: number;
 	maxStreamsPerSession: number;
-	/** New TCP connections per second a session may open, and the burst it may open at once (a token bucket). */
+	/** New TCP connections (and UDP associations) per second a session may open, and the burst it may open at once (a token bucket). */
 	connectsPerSecond: number;
 	connectBurst: number;
 	/** Bytes in flight per stream and direction. The container's memory for a stream it does not read is bounded by this. */
@@ -67,6 +69,8 @@ export interface Limits {
 	maxFetchStreamsPerSession: number;
 	maxFetchBodyBytes: number;
 	fetchRequestTimeoutMs: number;
+	/** Live policy-judged UDP associations one session may hold (also bounded by maxStreamsPerSession and the connect bucket). */
+	maxUdpStreamsPerSession: number;
 }
 
 export const DEFAULT_LIMITS: Limits = {
@@ -96,6 +100,7 @@ export const DEFAULT_LIMITS: Limits = {
 	maxFetchStreamsPerSession: 8,
 	maxFetchBodyBytes: P.MAX_FETCH_BODY_BYTES,
 	fetchRequestTimeoutMs: 300_000,
+	maxUdpStreamsPerSession: 8,
 };
 
 export interface GatewayOptions {
@@ -108,8 +113,12 @@ export interface GatewayOptions {
 	limits?: Partial<Limits>;
 	/** `generic` keeps destinations and rule hints out of refusal messages (for a gateway shared by people who must not learn the operator's network). */
 	errorDetail?: 'full' | 'generic';
-	/** Replace the resolver or the dialler (tests: a name with a black-holed first address, a resolver that is slow). */
-	hooks?: { lookup?: typeof dns.promises.lookup; connect?: (options: net.NetConnectOpts) => net.Socket };
+	/** Replace the resolver, the dialler or the datagram socket factory (tests: a slow name, a black-holed address, a fake socket). */
+	hooks?: {
+		lookup?: typeof dns.promises.lookup;
+		connect?: (options: net.NetConnectOpts) => net.Socket;
+		datagram?: DatagramFactory;
+	};
 	/** Called for every notable event (session opened, refusal, connect, close). Never receives payload bytes or the token. */
 	log?: (event: Record<string, unknown>) => void;
 }
@@ -504,11 +513,12 @@ class ResolveStream implements Stream {
 	}
 }
 
-class Session implements InboundSession, FetchSession {
+class Session implements InboundSession, FetchSession, UdpSession {
 	readonly id = randomBytes(6).toString('hex');
 	private readonly streams = new Map<number, Stream>();
 	private readonly exposureStreams = new Map<number, number>();
 	private fetches = 0;
+	private udps = 0;
 	private nextServerId = 1;
 	private resolves = 0;
 	/** Names this session has a lookup outstanding for, with how many callers wait on each: the quota counts names, not callers (a pool of twelve connections to one name is one lookup). */
@@ -539,7 +549,7 @@ class Session implements InboundSession, FetchSession {
 			window: limits.window,
 			maxFrame: limits.maxFrame,
 			maxStreams: limits.maxStreamsPerSession,
-			features: ['tcp', 'dns', 'inbound', 'fetch'],
+			features: ['tcp', 'dns', 'inbound', 'fetch', 'udp'],
 			policy: gateway.policySummary(),
 			publicBase: this.publicBase,
 		};
@@ -646,6 +656,24 @@ class Session implements InboundSession, FetchSession {
 		this.fetches = Math.max(0, this.fetches - 1);
 	}
 
+	/** Counted in dispatch, released exactly once by the UdpStream on every terminal path. */
+	releaseUdp(): void {
+		this.udps = Math.max(0, this.udps - 1);
+	}
+
+	/** The policy-judged surfaces a UDP association needs, with THIS session's own lookup owner. */
+	udpDeps(): UdpDeps {
+		const gateway = this.gateway;
+		return {
+			policy: gateway.policy,
+			resolveForConnect: (host, family, signal) => gateway.resolveForConnect(host, family, this, signal),
+			createDatagram: (type) => gateway.createDatagram(type),
+			reserve: (destination) => gateway.reserve(destination),
+			unreserve: (destination) => gateway.unreserve(destination),
+			detail: (full, generic) => gateway.detail(full, generic),
+		};
+	}
+
 	/** The next unused odd id. Odd stream ids count against maxStreamsPerSession like client streams do. */
 	allocateServerStream(): number {
 		if (this.streams.size >= this.limits.maxStreamsPerSession) throw coded('ENOBUFS', 'too many streams in this session');
@@ -714,6 +742,24 @@ class Session implements InboundSession, FetchSession {
 				void stream.start().catch((error: unknown) => {
 					this.gateway.log({ event: 'error', session: this.id, detail: messageOf(error) });
 					stream.destroy(P.Reason.NetworkError, 'connect failed', true);
+				});
+				return;
+			}
+			case P.Type.UdpOpen: {
+				if (frame.stream === 0 || frame.stream % 2 !== 0) return this.violation(frame.stream, 'client streams have even ids');
+				if (this.streams.size >= this.limits.maxStreamsPerSession) return this.refuse(frame.stream, P.Reason.Limit, 'too many streams in this session');
+				if (this.udps >= this.limits.maxUdpStreamsPerSession) return this.refuse(frame.stream, P.Reason.Limit, 'too many udp associations in this session');
+				if (!this.takeConnect()) return this.refuse(frame.stream, P.Reason.Limit, 'too many connections per second');
+				const request = P.decodeUdpOpen(frame.payload);
+				if (request === null || frame.payload.length > this.limits.maxFrame || isNumericSpelling(request.host.replace(/^\[|\]$/g, ''))) {
+					return this.refuse(frame.stream, P.Reason.BadRequest, 'invalid UDP_OPEN');
+				}
+				const stream = new UdpStream(this, frame.stream, request);
+				this.streams.set(frame.stream, stream);
+				this.udps++;
+				void stream.start().catch((error: unknown) => {
+					this.gateway.log({ event: 'error', session: this.id, detail: messageOf(error) });
+					stream.destroy(P.Reason.NetworkError, 'udp association failed', true);
 				});
 				return;
 			}
@@ -922,7 +968,7 @@ class GatewayImpl implements Gateway {
 	describe(publicBase?: PublicBase): Record<string, unknown> {
 		return {
 			enabled: true, version: 1, ws: this.path, subprotocol: P.SUBPROTOCOL, tokenSubprotocolPrefix: P.TOKEN_SUBPROTOCOL_PREFIX,
-			window: this.limits.window, aliases: [...this.policy.aliases.keys()], features: ['tcp', 'dns', 'inbound', 'fetch'],
+			window: this.limits.window, aliases: [...this.policy.aliases.keys()], features: ['tcp', 'dns', 'inbound', 'fetch', 'udp'],
 			publicBase: publicBase ?? this.inbound.publicBaseView(), fetchPath: this.path + '/fetch',
 		};
 	}
@@ -939,6 +985,11 @@ class GatewayImpl implements Gateway {
 
 	dialSocket(options: net.NetConnectOpts): net.Socket {
 		return (this.hooks.connect ?? net.connect)(options);
+	}
+
+	/** A real host datagram socket, or the injected factory in a test. */
+	createDatagram(type: 'udp4' | 'udp6'): DgramSocket {
+		return (this.hooks.datagram ?? createSocket)(type);
 	}
 
 	/** The text of a refusal as the container may see it. */

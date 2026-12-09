@@ -59,6 +59,14 @@ export const Type = {
 	// WELCOME window and CREDIT, so a slow reader stalls only its own exchange.
 	Fetch: 0x20,
 	FetchHead: 0xa0,
+	// udp: one policy-judged UDP association per even stream. The gateway resolves the host ONCE,
+	// judges every resolved address, and sends each datagram only to the address it approved. DATA
+	// frames carry one outbound datagram each, with the usual window/CREDIT; UDP_FROM carries one
+	// inbound datagram together with the remote address and port it came from. No name is re-resolved
+	// per datagram, and a reply from an address the policy did not approve is dropped.
+	UdpOpen: 0x40,
+	UdpOpened: 0xc0,
+	UdpFrom: 0xc1,
 	// inbound
 	Expose: 0x30,
 	Exposed: 0xb0,
@@ -174,6 +182,77 @@ export interface Connected {
 	remotePort: number;
 	localAddress: string;
 	localPort: number;
+}
+
+/**
+ * UDP_OPEN payload: u16 port (LE) | u8 family (4 or 6) | utf8 host. The gateway resolves this host
+ * once and judges every resolved address before creating its own datagram socket.
+ */
+export interface UdpOpen {
+	host: string;
+	port: number;
+	family: 4 | 6;
+}
+
+export function encodeUdpOpen(host: string, port: number, family: 4 | 6): Uint8Array {
+	const name = encoder.encode(host);
+	const out = new Uint8Array(3 + name.length);
+	new DataView(out.buffer).setUint16(0, port, true);
+	out[2] = family;
+	out.set(name, 3);
+	return out;
+}
+
+export function decodeUdpOpen(payload: Uint8Array): UdpOpen | null {
+	if (payload.length < 4) return null;
+	const family = payload[2];
+	const host = decoder.decode(payload.subarray(3));
+	const port = new DataView(payload.buffer, payload.byteOffset, payload.byteLength).getUint16(0, true);
+	if ((family !== 4 && family !== 6) || port < 1 || port > 65535) return null;
+	if (host.length < 1 || host.length > 253 || /[\u0000- \u007f/\\@#?]/.test(host)) return null;
+	return { host, port, family };
+}
+
+/** UDP_OPENED payload: JSON with the gateway-minted local endpoint of the association. */
+export interface UdpOpened {
+	address: string;
+	port: number;
+	family: 4 | 6;
+}
+
+/** UDP_FROM payload: u16 remote port (LE) | u8 address length | utf8 address | one datagram. */
+export interface UdpFrom {
+	address: string;
+	port: number;
+	bytes: Uint8Array;
+}
+
+export function encodeUdpFrom(address: string, port: number, bytes: Uint8Array): Uint8Array {
+	/* Addresses are IP literals or ASCII DNS names. A u8 length must count BYTES, never code
+	   units, and a non-ASCII address would otherwise wrap and mis-frame its own datagram. */
+	if (!/^[\x20-\x7e]{1,253}$/.test(address)) throw new Error('invalid UDP_FROM address');
+	const name = encoder.encode(address);
+	const out = new Uint8Array(3 + name.length + bytes.length);
+	new DataView(out.buffer).setUint16(0, port, true);
+	out[2] = name.length;
+	out.set(name, 3);
+	out.set(bytes, 3 + name.length);
+	return out;
+}
+
+export function decodeUdpFrom(payload: Uint8Array): UdpFrom | null {
+	if (payload.length < 4) return null;
+	const length = payload[2];
+	if (length < 1 || length > 253 || 3 + length > payload.length) return null;
+	const addressBytes = payload.subarray(3, 3 + length);
+	for (let i = 0; i < addressBytes.length; i++) {
+		if (addressBytes[i] < 0x20 || addressBytes[i] > 0x7e) return null;
+	}
+	return {
+		port: new DataView(payload.buffer, payload.byteOffset, payload.byteLength).getUint16(0, true),
+		address: decoder.decode(addressBytes),
+		bytes: payload.subarray(3 + length),
+	};
 }
 
 /** CREDIT payload: u32 (LE) bytes the sender of this frame is ready to receive in addition. */

@@ -21,6 +21,8 @@ export interface UdpHost {
     bind(family: string, address: string, port: number, onMessage: (bytes: Uint8Array, address: string, port: number) => void): UdpBinding;
     send(binding: UdpBinding, address: string, port: number, bytes: Uint8Array): boolean;
     close(binding: UdpBinding): void;
+    /** Gateway-aware guest name resolution; IP literals may answer immediately. */
+    lookup(name: string, family: number, cb: (error: unknown, host: string | null, family: number) => void): void;
 }
 
 export interface BufferConstructor {

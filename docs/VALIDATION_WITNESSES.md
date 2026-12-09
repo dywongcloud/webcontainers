@@ -1193,6 +1193,94 @@ SDK compatibility, CI run id or >=95 percent corpus gate. `udx_napi_lookup` acce
 only; one OWCU frame is bounded at 1 MiB. The old "UDP never leaves" boundary is unchanged;
 W11-W21 historical ceilings survive verbatim.
 
+## W23: policy-judged gateway UDP association for remote hyperswarm nodes
+
+The W22 increment reached only the in-container virtual UDP hub. W23 adds ONE authenticated
+`owc-gw.v1` UDP association: `Type.UdpOpen` (`0x40`) on an even client stream, `Type.UdpOpened`
+(`0xc0`) with the gateway-minted local endpoint, and `Type.UdpFrom` (`0xc1`) with the remote
+address, port and one datagram. Client datagrams are ordinary `DATA` frames under the same
+window/CREDIT as every other stream; replies grant credit when the guest consumes them. WELCOME
+advertises `udp`; `Uplink.udp` is optional, and the client gates on WELCOME's features when the
+lazy session opens, so an older gateway answers `ENOTSUP` and the hub keeps its old silent drop. No new capability, endpoint, policy rule class or container-wide flag is added: the
+token stays in the WebSocket subprotocol and `configureGateway` remains the per-container config.
+
+The gateway resolves the host ONCE (`resolveForConnect`), calls `Policy.checkPort` and
+`Policy.evaluate` on the resolved addresses, reserves the destination slot, and sends each
+datagram only to the approved address. Replies from an unapproved address are dropped; the
+`UdpFrom` address and port are passed through the virtual hub unchanged so a DHT reply keeps its
+`from.host`/`from.port` identity (dht-rpc accepts a reply only when it matches `req.to`). The hub's
+non-local `sendUdp` branch creates one association per guest UDP socket and destination, destroys
+it on `closeUdp`/`releaseOwner`/uplink swap, and leaves the local loopback path byte-identical.
+`udx_napi_lookup` now routes a non-literal hostname to the guest's gateway-aware `dns.lookup`
+path instead of refusing it with `EAI_NONAME`; the 31-check fixture witnessed that path with the
+gateway-minted DNS alias and IP literals only. The `suggestedIP@dnsFallback:port` bootstrap form,
+a DNS-fallback name and public bootstrap hostnames are NOT witnessed.
+
+`check-remote-hyperswarm.mts` gives 31 checks with a real gateway, a real host-side `node:dgram`
+echo node bound to a private LAN address that is NOT local to the guest hub, a narrow
+`policy.allow` rule for exactly that destination plus the minted DNS alias used to open the lazy
+session, and a real `OpenWebContainer` with the explicit
+`uplink` config. It witnesses WELCOME's `udp` feature, a `udp-connect`/`udp-response` log pair,
+the guest marker crossing the association and the exact reply address/port, a policy-refused
+second destination (`EACCES`/`udp-refused`, not a silent drop), token hygiene and the W22
+hyperswarm fixture's `require` path. Observed lines: `A_BOUND=true`, `A_SEND=ok,15`, `A_ECHO=REMOTE_UDP_OK`, `A_FROM_OK=true`,
+`A_GUEST_DONE=OK`, `B_REQUIRED=true,true`, `B_BOOT_READY=true`, `B_DHT_READY=true`,
+`B_JOINED=server`, `B_ANNOUNCED=true`, `B_REMOTE_PING=sent`, `B_GUEST_DONE=OK`, with
+`connects=2`, `responses=3`, `refusals=1`, `inbound=3` and `events=9` (no token). A disallowed
+destination fails closed with `EACCES` and never reaches the host echo node (`refused=0`). The
+lookup path is witnessed with the gateway-minted DNS alias (`A_ALIAS_LOOKUP=true`), NOT with a
+public bootstrap hostname..
+
+Complete stdout of `node scripts/check-uplink-gate.mjs` on the implementation tree:
+
+```
+PASS uplink-protocol exit=0
+PASS ca-roots exit=0
+PASS aead-wasm exit=0
+PASS quic-guest exit=0
+PASS napi-guest exit=0
+PASS check-gateway exit=0 pass=202 (floor 202) fail=0 held=0
+PASS check-wire exit=0 pass=60 (floor 60) fail=0 held=0
+PASS check-inbound exit=0 pass=32 (floor 32) fail=0 held=0
+PASS check-gateway-fetch exit=0 pass=28 (floor 28) fail=0 held=0
+PASS check-gateway-fixes exit=0 pass=34 (floor 34) fail=0 held=0
+PASS check-gateway-lookup-disjoint exit=0 pass=8 (floor 8) fail=0 held=0
+PASS check-web3 exit=0 pass=33 (floor 33) fail=0 held=0
+PASS check-hyperswarm exit=0 pass=26 (floor 26) fail=0 held=0
+PASS check-udx-shim exit=0 pass=5 (floor 5) fail=0 held=0
+PASS check-remote-hyperswarm exit=0 pass=31 (floor 31) fail=0 held=0
+PASS check-quic-present exit=0 pass=12 (floor 12) fail=0 held=0
+PASS check-tls12-handshake exit=0 pass=20 (floor 20) fail=0 held=0
+PASS check-gateway-fetch-stream exit=0 pass=37 (floor 37) fail=0 held=0
+PASS check-uplink-fetch exit=0 pass=21 (floor 21) fail=0 held=0
+PASS check-http-wire-route exit=0 pass=15 (floor 15) fail=0 held=0
+PASS check-uplink exit=0 pass=16 (floor 16) fail=0 held=0
+PASS check-uplink-guest exit=0 pass=18 (floor 18) fail=0 held=0
+PASS check-uplink-inbound exit=0 pass=49 (floor 49) fail=0 held=0
+PASS check-uplink-fixes exit=0 pass=17 (floor 17) fail=0 held=0
+PASS check-virtual-nic exit=0 pass=29 (floor 29) fail=0 held=0
+PASS check-cluster-namespace exit=0 pass=15 (floor 15) fail=0 held=0
+PASS check-aead-wasm exit=0 pass=24 (floor 24) fail=0 held=0
+PASS check-container-bridge exit=0 pass=7 (floor 7) fail=0 held=0
+PASS check-gateway-fetch-bounds exit=0 pass=6 (floor 6) fail=0 held=0
+PASS check-uplink-tls exit=0 pass=9 (floor 9) fail=0 held=0
+PASS check-tls-throughput exit=0 pass=15 (floor 15) fail=0 held=0
+PASS check-tls-bridge-bound exit=0 pass=2 (floor 2) fail=0 held=0
+PASS check-tls-fallback exit=0 pass=3 (floor 3) fail=0 held=0
+uplink gate: 33 suites, 0 failed, 0 held
+all uplink checks ran and passed
+```
+
+Claim ceilings: gateway-mediated UDP to a policy-judged destination, witnessed offline against a
+host-side LAN-address UDP node on a host with a non-internal IPv4 interface (a loopback-only host
+fails this check rather than holding it); NOT public DHT bootstrap nodes reached over the internet, native
+UDX wire interop with remote peers, libsodium secretstream wire interop, holepunching/NAT
+traversal, `relayThrough`/blind-relay, IPv6 UDX, congestion control/retransmission, TTL/holepunch
+semantics, a claim that the shims are total/native-equivalent, real-Chrome/:5173 (needs the two-step
+dist rebuild and Vite `--force`), SDK compatibility, CI run id or >=95 percent corpus gate. The
+"UDP never leaves" boundary is scoped: without an `udp`-advertising, policy-judged uplink the hub
+still drops non-local datagrams. W11-W22 historical ceilings survive verbatim.
+
 ## Not witnessed here
 
 A 4 MiB TLS round trip in real Chrome (fails on both trees, W12), a hidden or throttled browser tab, two concurrent browser tabs sharing one gateway, a
