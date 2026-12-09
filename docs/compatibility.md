@@ -29,8 +29,10 @@ An additional arbitrary-package corpus of **349 real npm packages** was measured
 
 The >=95 percent finish line is **not met**: `docs/reference/compatibility-notes.md:2039-2043`
 derives it as PASS on at least 95% of entries that are not native-dependent, against the archived
-349-entry measurement. 318 of 349 were byte-identical (91.1%); setting aside the eight
-root-path-only and seven TypeError-wording-only families gives 326 of 349 (93.4%). No checked-in
+349-entry measurement. 318 of 349 were byte-identical (91.1%); counting either the eight
+root-path-only OR the seven TypeError-wording-only families as identical gives 326 or 325 of 349
+(93.4% or 93.1%). Counting BOTH would give 333 of 349 (95.4%), but the archive marks all fifteen
+explicitly non-identical, so neither family is a pass. No checked-in
 corpus manifest, per-entry exercise scripts or host/guest triples exist in this tree, so the
 number is a historical measurement, not a reproducible CI gate. The threshold is ceil(0.95 * 349) = 332 entries (95.129%), so building that gate requires the
 corpus artifacts and at least 14 of the 31 non-identical entries becoming byte-identical at that

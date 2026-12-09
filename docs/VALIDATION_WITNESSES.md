@@ -1953,6 +1953,12 @@ uplink gate: 40 suites, 0 failed, 0 held
 all uplink checks ran and passed
 ```
 
+A precise-arithmetic correction found by the panel's ceilings lens: `docs/compatibility.md`
+previously said setting aside BOTH the eight root-path-only and seven TypeError-wording-only
+families gives 326 of 349 (93.4%); 326 = 318 + 8. It now names 326 or 325 for EITHER family and
+333 (95.4%) for both, with the archive's explicit non-identical classification intact. Historical
+W11-W30 ceiling prose in this file is unchanged.
+
 A final 3-refuter panel `wf_ca927219-fa2` over the clean published clone returned 1/3 REFUTED
 (parity lens) and `survives=true` with one bounded must-fix: `Array.prototype.map` dropped an
 array's own enumerable non-index keys, which host Node 24.15 advanced serialization preserves.
