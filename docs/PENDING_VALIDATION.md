@@ -9,7 +9,7 @@ no-reload witness for a gateway-ONLY restart: its page origin is a harness-only 
 it does NOT cover restarting the published Vite plugin. W2's browser runs used a stale worker
 bundle through two wrong workspace links; W9 is the corrected-bundle re-run to cite.
 
-Witnesses: W1 `node scripts/check-uplink-gate.mjs` (33 suites from W23, default offline; W13 quotes the earlier 22-suite and W17 the 24-suite stdout verbatim; one `OWC_LIVE=1` run of the 22-suite gate was green on this host but its stdout is NOT quoted in this ledger);
+Witnesses: W1 `node scripts/check-uplink-gate.mjs` (34 suites from W24, default offline; W13 quotes the earlier 22-suite and W17 the 24-suite stdout verbatim; one `OWC_LIVE=1` run of the 22-suite gate was green on this host but its stdout is NOT quoted in this ledger);
 W2 real Chrome on :5173 (PG_OK, REDIS_OK, DENIED, TLS_OK, REST_OK, EXPOSE :3000, host-side 200, /info 421; pre-link-correction bundle);
 W3 `check-container-bridge.mts` (container.expose + gateway restart with a new token in a Node-hosted container);
 W4 `tsc --noEmit` for gateway, core, api, playground app and playground node;
@@ -32,6 +32,7 @@ W20 QUIC/HTTP3 presence: `check-quic-present.mts` (12 checks, two authority form
 W21 Web3: `check-web3.mts` (33 checks), the `owc:internal/web3` guest built-in, Ethereum/Solana JSON-RPC and Chainlink/REST oracle fixtures through a real gateway, and the recursive swarm `wf_4af7be8a-27f`.
 W22 Hyperswarm: `check-hyperswarm.mts` (26 checks), `check-udx-shim.mts` (5 checks), the `udx-native` and extended sodium Node-API shims, an offline JS/JSON-only npm fixture and three local HyperDHT nodes with a two-way Noise/secretstream payload in one real container.
 W23 remote hyperswarm: `check-remote-hyperswarm.mts` (31 checks), the policy-judged `owc-gw.v1` UDP association (`UdpOpen`/`UdpOpened`/`UdpFrom`), gateway/host `dgram` relay, hub external `sendUdp` branch, `udx_napi_lookup` DNS path and the offline LAN-address UDP fixture.
+W24 remote peer: `check-remote-peer.mts` (23 checks), native UDX wire + libsodium secretstream in the guest shims, gateway inbound-source re-judgment, committed host-side native addon fixtures, and a witnessed encrypted guest<->remote native Hyperswarm connection with a two-way payload, plus the recursive agent swarm `wf_215f4943-f25`.
 
 ## Changed files
 
@@ -285,6 +286,27 @@ whole-tree `check-staged-secrets.mjs` certification against `17d750a` passes on 
 - `packages/core/src/process/executors/node/runtime/guest/modules/napi-udx-native.ts` | connect-with-remote-hyperswarm-nodes-seamlessly | W23 regenerated shim bundle
 - `packages/core/scripts/check-remote-hyperswarm.mts` | connect-with-remote-hyperswarm-nodes-seamlessly | W23 (29 checks)
 - `packages/core/scripts/check-uplink-gate.mjs` | connect-with-remote-hyperswarm-nodes-seamlessly | W23 (33 suites, check-remote-hyperswarm floor 31)
+
+## W24 remote peer files (establish-seamless-encrypted-connections-to-remote-hyperswarm-pe)
+
+- `AGENTS.md` | establish-seamless-encrypted-connections-to-remote-hyperswarm-pe | W24 (34-suite / W9-W24 pointers, under 30000 bytes)
+- `docs/PENDING_VALIDATION.md` | establish-seamless-encrypted-connections-to-remote-hyperswarm-pe | W1/W24 witness lines + ledger
+- `docs/VALIDATION_WITNESSES.md` | establish-seamless-encrypted-connections-to-remote-hyperswarm-pe | W24 complete gate stdout + ceilings
+- `docs/known-limitations.md` | establish-seamless-encrypted-connections-to-remote-hyperswarm-pe | W24 scoped native-wire boundary
+- `docs/workflows.md` | establish-seamless-encrypted-connections-to-remote-hyperswarm-pe | W24 swarm/panel run record
+- `packages/core/scripts/check-uplink-gate.mjs` | establish-seamless-encrypted-connections-to-remote-hyperswarm-pe | W24 (34 suites, check-remote-peer floor 23)
+- `packages/core/scripts/check-remote-peer.mts` | establish-seamless-encrypted-connections-to-remote-hyperswarm-pe | W24 (21 checks)
+- `packages/core/scripts/check-hyperswarm.mts` | establish-seamless-encrypted-connections-to-remote-hyperswarm-pe | W24 libsodium counter-wrap rekey check
+- `packages/core/scripts/fixtures/remote-peer-addons.json` | establish-seamless-encrypted-connections-to-remote-hyperswarm-pe | W24 test-only native addon fixture
+- `packages/core/scripts/fixtures/remote-peer-notice.md` | establish-seamless-encrypted-connections-to-remote-hyperswarm-pe | W24 license notice
+- `packages/core/src/napi/udx-native/index.ts` | establish-seamless-encrypted-connections-to-remote-hyperswarm-pe | W24 header scope
+- `packages/core/src/napi/udx-native/frames.ts` | establish-seamless-encrypted-connections-to-remote-hyperswarm-pe | W24 native UDX header
+- `packages/core/src/napi/udx-native/runtime.ts` | establish-seamless-encrypted-connections-to-remote-hyperswarm-pe | W24 UDX transport
+- `packages/core/src/napi/udx-native/state.ts` | establish-seamless-encrypted-connections-to-remote-hyperswarm-pe | W24 stream state
+- `packages/core/src/napi/sodium/secretstream.ts` | establish-seamless-encrypted-connections-to-remote-hyperswarm-pe | W24 libsodium-exact secretstream
+- `packages/core/src/process/executors/node/runtime/guest/modules/napi-sodium.ts` | establish-seamless-encrypted-connections-to-remote-hyperswarm-pe | W24 regenerated sodium guest module
+- `packages/core/src/process/executors/node/runtime/guest/modules/napi-udx-native.ts` | establish-seamless-encrypted-connections-to-remote-hyperswarm-pe | W24 regenerated UDX guest module
+- `packages/gateway/src/udp.ts` | establish-seamless-encrypted-connections-to-remote-hyperswarm-pe | W24 inbound-source policy re-judgment
 
 ## Out of reach (held, not rows)
 

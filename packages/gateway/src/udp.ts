@@ -10,6 +10,7 @@
  * factory and upstream accounting are passed in explicitly, with no module-level registry.
  */
 import type { RemoteInfo, Socket as DgramSocket } from 'node:dgram';
+import { isIP } from 'node:net';
 import { CreditBatcher } from './inbound.js';
 import { classifyAddress, type Candidate, type Policy } from './policy.js';
 import * as P from './protocol.js';
@@ -96,7 +97,7 @@ export class UdpStream implements Stream {
 	private queued = 0;
 	private waitingDrain = false;
 	private released = false;
-	private dropLogged = false;
+	private dropLogged = 0;
 	/** A bind in flight is settled by destroy(), so start() never waits on a socket that is gone. */
 	private bindCleanup: (() => void) | null = null;
 	private bindDone: (() => void) | null = null;
@@ -145,7 +146,7 @@ export class UdpStream implements Stream {
 			const opened: P.UdpOpened = { address: info.address, port: info.port, family };
 			this.state = 'open';
 			this.session.send(P.Type.UdpOpened, this.id, JSON.stringify(opened));
-			this.session.log({ event: 'udp-connect', session: this.session.id, stream: this.id, host, port, address: target.address, family });
+			this.session.log({ event: 'udp-connect', session: this.session.id, stream: this.id, host, port, address: target.address, family, localPort: opened.port });
 		} catch (error) {
 			if (this.isClosed()) return;
 			return this.fail(reasonOf(error), deps.detail(messageOf(error), 'the udp association could not be opened'));
@@ -235,12 +236,15 @@ export class UdpStream implements Stream {
 		}
 	}
 
-	/** A reply is taken only from the one address we send to and the one port we sent from. */
+	/** A reply is taken from the judged destination, or from a source the policy judges afresh. */
 	private onDatagram(bytes: Uint8Array, rinfo: RemoteInfo): void {
 		if (this.state !== 'open') return;
-		if (!sameAddress(this.target, rinfo.address) || rinfo.port !== this.request.port) {
-			if (!this.dropLogged) {
-				this.dropLogged = true;
+		const judgedDestination = sameAddress(this.target, rinfo.address) && rinfo.port === this.request.port;
+		if (!judgedDestination && !this.approvedSource(rinfo)) {
+			/* Bounded diagnostic: every refusal is dropped, the first few are logged so a
+			   zero-trust negative witness can see them without a flooding source spamming logs. */
+			if (this.dropLogged < 8) {
+				this.dropLogged++;
 				this.session.log({ event: 'udp-refused', session: this.session.id, stream: this.id, host: rinfo.address, port: rinfo.port, reason: 'reply from an address or port the policy did not approve' });
 			}
 			return;
@@ -251,6 +255,20 @@ export class UdpStream implements Stream {
 		this.queue.push({ address: rinfo.address, port: rinfo.port, bytes: new Uint8Array(bytes) });
 		this.queued += bytes.length;
 		this.flushQueue();
+	}
+
+	/**
+	 * An inbound datagram from a different peer (a remote Hyperswarm node opening a UDX stream to
+	 * the gateway-minted endpoint) has no "reply" identity: judge its SOURCE address and port with
+	 * the same policy, once per datagram, before it reaches the guest. No blanket verdict is cached.
+	 */
+	private approvedSource(rinfo: RemoteInfo): boolean {
+		const deps = this.session.udpDeps();
+		const portVerdict = deps.policy.checkPort(rinfo.port);
+		if (portVerdict !== null && !portVerdict.ok) return false;
+		const family = isIP(rinfo.address.replace(/^::ffff:/i, '')) === 6 ? 6 : 4;
+		const verdict = deps.policy.evaluate(rinfo.address, rinfo.port, [{ address: rinfo.address, family }]);
+		return verdict.ok && verdict.candidates.length > 0;
 	}
 
 	/** Sends whole datagrams only, as CREDIT and the WebSocket queue allow; a frame is never part of a datagram. */

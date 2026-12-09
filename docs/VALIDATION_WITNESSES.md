@@ -1281,6 +1281,105 @@ dist rebuild and Vite `--force`), SDK compatibility, CI run id or >=95 percent c
 "UDP never leaves" boundary is scoped: without an `udp`-advertising, policy-judged uplink the hub
 still drops non-local datagrams. W11-W22 historical ceilings survive verbatim.
 
+## W24: a real encrypted connection to a remote native Hyperswarm peer
+
+W23 carried guest datagrams to a policy-judged remote UDP node, but the guest's UDX stream
+framing (`OWCU`, shim-to-shim only) and its self-consistent secretstream could not open an
+encrypted stream with a native peer. W24 replaces both with the real wire formats. The
+`udx-native` shim now emits libudx's 20-byte packet header (magic `0xff`, version 1, type
+bitmask, `data_offset`, destination id, `rwnd`, `seq`, `ack`, little-endian), with DATA/END/SACK/
+MESSAGE/DESTROY/HEARTBEAT semantics, one packet sequence per DATA, cumulative acks, SACK
+extensions, 1152-byte base-MTU chunks, a bounded out-of-order queue and rwnd-limited in-flight
+bytes. The sodium shim now implements `crypto_secretstream_xchacha20poly1305_*` exactly as
+libsodium does: 52-byte state `k(32) || counter(4 LE) || inonce(8) || _pad(8)`, HChaCha20 key
+derivation from the 24-byte header, ChaCha20 counters 0/1/2 for the Poly1305 key block, tag block
+and ciphertext, `tag(1) || ciphertext || mac(16)` frames, MAC-driven inonce advance and rekey on
+TAG_REKEY/TAG_FINAL/counter wrap. No checksum or UDX-layer encryption is claimed: native UDX has
+none, and the encryption is the Noise/secretstream layer above it.
+
+The gateway's W23 UDP association gains one bounded zero-trust rule: an inbound datagram from a
+source OTHER than the judged destination (a remote peer opening a UDX stream to the
+gateway-minted endpoint) is judged afresh with `Policy.checkPort` and `Policy.evaluate` on its
+source address and port, once per datagram, before reaching the guest. No blanket verdict is
+cached; `UdpFrom` still carries the actual remote address and port. `check-hyperswarm.mts`'s
+secretstream check now asserts libsodium's rekey-on-wrap behaviour (`COUNTER_WRAP=true,1`).
+
+`check-remote-peer.mts` gives 23 checks with a REAL host-side native Hyperswarm/HyperDHT peer
+loaded from committed offline fixtures (the W22 JS/JSON npm tree plus four test-only
+`darwin-arm64`/`linux-x64` addon prebuilds with a license notice), a real bootstrapper, a real
+gateway with a narrow allow rule for one non-local LAN literal, and a real `OpenWebContainer`:
+`REQUIRED=true,true`, `JOINED=true`, `FLUSHED=true`, `CONNECTION=32,32,64`,
+`GUEST_DATA=hello-from-host`, the native peer receiving `hello-from-guest`, `GUEST_DONE=OK`,
+`count=2` `udp-connect` frames, `count=8` `udp-response` frames, `events=11`, no token in any
+gateway log or guest output, and no `CANNOT_LOAD`/`ERR_DLOPEN_FAILED`/socket error. A later
+negative witness sends a datagram from an unapproved loopback source to the gateway-minted
+endpoint and asserts `refusals=1 rogueReplies=0`. The pre-fix
+control on the same fixture had 16/21 passes and five failures exactly at the encrypted-payload
+stage (`GUEST_DONE=TIMEOUT`, `ETIMEDOUT`, no two-way data). Independent lane witnesses: 47/47
+libsodium byte-exact differential cases against the real `sodium-native` addon (cipher, state,
+tamper, rekey, counter wrap); 20/20 real-native `udx-native` loopback interop checks (framed
+two-way data, flush from native ACK, zero native retransmits, END/DESTROY); 12/12 SACK/heartbeat/
+rwnd gap checks; W22's 40-check stub witness and 26-check in-container hyperswarm flow; W23's
+31-check judged-UDP route; a 7-check UDX shim edge suite now includes the byte-level 32-pair
+native SACK-only ACK counterexample (libudx `UDX_MAX_SACKS = 50`).
+
+The recursive agent swarm `wf_215f4943-f25` (five orient lanes, three design approaches, three
+judges, three adversarial refuters, one completeness critic) ranked native-wire compatibility
+over a gateway-host protocol bridge and a relay-only topology; panel `wf_f5bf5ef2-151` (3 refuters + judge) KILLED the frozen first revision (wire=REFUTED, policy=REFUTED, witness=not refuted, `survives=false`) with six must-fixes, all closed on this tree: native SACK-only ACKs now accept up to 50 pairs with a 276-byte/32-pair regression witness; inbound-source judgment is scoped to class-wide per-datagram policy (not identity-specific); the negative source-drop witness is green; gate/fence/ledger floors are synced; the witness checks and notice are corrected; and the bounded runtime gaps are named as ceilings.
+
+Complete stdout of `node scripts/check-uplink-gate.mjs` on the implementation tree:
+
+```
+PASS uplink-protocol exit=0
+PASS ca-roots exit=0
+PASS aead-wasm exit=0
+PASS quic-guest exit=0
+PASS napi-guest exit=0
+PASS check-gateway exit=0 pass=202 (floor 202) fail=0 held=0
+PASS check-wire exit=0 pass=60 (floor 60) fail=0 held=0
+PASS check-inbound exit=0 pass=32 (floor 32) fail=0 held=0
+PASS check-gateway-fetch exit=0 pass=28 (floor 28) fail=0 held=0
+PASS check-gateway-fixes exit=0 pass=34 (floor 34) fail=0 held=0
+PASS check-gateway-lookup-disjoint exit=0 pass=8 (floor 8) fail=0 held=0
+PASS check-web3 exit=0 pass=33 (floor 33) fail=0 held=0
+PASS check-hyperswarm exit=0 pass=26 (floor 26) fail=0 held=0
+PASS check-udx-shim exit=0 pass=7 (floor 7) fail=0 held=0
+PASS check-remote-hyperswarm exit=0 pass=31 (floor 31) fail=0 held=0
+PASS check-remote-peer exit=0 pass=23 (floor 23) fail=0 held=0
+PASS check-quic-present exit=0 pass=12 (floor 12) fail=0 held=0
+PASS check-tls12-handshake exit=0 pass=20 (floor 20) fail=0 held=0
+PASS check-gateway-fetch-stream exit=0 pass=37 (floor 37) fail=0 held=0
+PASS check-uplink-fetch exit=0 pass=21 (floor 21) fail=0 held=0
+PASS check-http-wire-route exit=0 pass=15 (floor 15) fail=0 held=0
+PASS check-uplink exit=0 pass=16 (floor 16) fail=0 held=0
+PASS check-uplink-guest exit=0 pass=18 (floor 18) fail=0 held=0
+PASS check-uplink-inbound exit=0 pass=49 (floor 49) fail=0 held=0
+PASS check-uplink-fixes exit=0 pass=17 (floor 17) fail=0 held=0
+PASS check-virtual-nic exit=0 pass=29 (floor 29) fail=0 held=0
+PASS check-cluster-namespace exit=0 pass=15 (floor 15) fail=0 held=0
+PASS check-aead-wasm exit=0 pass=24 (floor 24) fail=0 held=0
+PASS check-container-bridge exit=0 pass=7 (floor 7) fail=0 held=0
+PASS check-gateway-fetch-bounds exit=0 pass=6 (floor 6) fail=0 held=0
+PASS check-uplink-tls exit=0 pass=9 (floor 9) fail=0 held=0
+PASS check-tls-throughput exit=0 pass=15 (floor 15) fail=0 held=0
+PASS check-tls-bridge-bound exit=0 pass=2 (floor 2) fail=0 held=0
+PASS check-tls-fallback exit=0 pass=3 (floor 3) fail=0 held=0
+uplink gate: 34 suites, 0 failed, 0 held
+all uplink checks ran and passed
+```
+
+Claim ceilings: one offline host-side native Hyperswarm peer on a private LAN literal, through a
+policy-judged gateway UDP association; NOT a public DHT bootstrap reached over the internet, a
+mainnet peer, holepunching/NAT traversal, `relayThrough`/blind-relay, multiple remote peers, IPv6
+UDX, real-Chrome/`:5173` (needs the two-step dist rebuild and Vite `--force`), a CI run id or a
+>=95 percent corpus gate. The UDX shim has no BBR congestion control, pacing, cwnd/RTT/RTO,
+retransmission of its own DATA, MTU probing, zero-window probes, ack-gated path migration,
+relay/keepalive timers or unbounded SACK validation; fixed 1152-byte DATA chunks, a constant
+advertised rwnd, a first-observed-seq ack adoption, swallowed JS-callback/host-send errors and
+bounded queues are the claimed scope. The inbound-source judgment is CLASS-WIDE per datagram
+(default public-address class, explicit allow rules can narrow it), not identity-specific. The committed native prebuilds cover only `darwin-arm64` and `linux-x64`;
+other platforms are held. W11-W23 historical ceilings survive verbatim.
+
 ## Not witnessed here
 
 A 4 MiB TLS round trip in real Chrome (fails on both trees, W12), a hidden or throttled browser tab, two concurrent browser tabs sharing one gateway, a

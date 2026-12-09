@@ -31,6 +31,20 @@ has no congestion control, retransmission, IPv6 or name resolution (IP literals 
 See `docs/VALIDATION_WITNESSES.md` W22 for the 26-check in-container witness, the 5-check
 edge-state suite and the full ceilings.
 
+## W24: a real encrypted connection to a remote native Hyperswarm peer
+
+W24 makes the guest's `udx-native` shim emit the real libudx packet format and the sodium shim
+implement libsodium's `crypto_secretstream_xchacha20poly1305_*` byte-exactly, so a guest
+`require('hyperswarm')` can open a Noise/secretstream connection with a REMOTE host-side native
+Hyperswarm peer through W23's policy-judged gateway UDP association. Inbound datagrams from a
+source other than the judged destination are re-judged by the gateway policy once per datagram.
+Witnessed offline against one committed-fixture native peer on a private LAN literal; a public
+DHT over the internet, holepunching/NAT traversal, relays, multiple remote peers and IPv6 UDX are
+NOT claimed. The UDX shim has bounded SACK/ack/rwnd semantics but no BBR congestion control,
+pacing, own-DATA retransmission, MTU probing, zero-window probes or path migration; the host-side
+native test prebuilds cover darwin-arm64 and linux-x64 only. See `docs/VALIDATION_WITNESSES.md`
+W24 for the witness and full ceilings.
+
 ## W23: a policy-judged gateway UDP association, not native external UDP
 
 W23 adds ONE authenticated `owc-gw.v1` UDP association (`UdpOpen`/`UdpOpened`/`UdpFrom`,

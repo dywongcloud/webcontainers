@@ -73,10 +73,13 @@ if (loadCode !== null) {
   console.log('DETACHED_XCHACHA=' + opened2.toString());
   var ssKey = Buffer.alloc(32, 6), header = Buffer.alloc(24), state = Buffer.alloc(52);
   sodium.crypto_secretstream_xchacha20poly1305_init_push(state, header, ssKey);
-  state.fill(255, 48, 52);
+  var before = state.subarray(0, 32).toString('hex');
+  state.fill(255, 32, 36);
   var cipher = Buffer.alloc(17);
-  try { sodium.crypto_secretstream_xchacha20poly1305_push(state, cipher, Buffer.alloc(0), null, 0); console.log('COUNTER_FULL=accepted'); }
-  catch (e) { console.log('COUNTER_FULL=refused'); }
+  try {
+    sodium.crypto_secretstream_xchacha20poly1305_push(state, cipher, Buffer.alloc(0), null, 0);
+    console.log('COUNTER_WRAP=' + (state.subarray(0, 32).toString('hex') !== before) + ',' + state.readUInt32LE(32));
+  } catch (e) { console.log('COUNTER_WRAP=error'); }
   var topic = Buffer.alloc(32, 7);
   var kp = DHT.keyPair();
   console.log('KEYPAIR=' + kp.publicKey.length + ',' + kp.secretKey.length);
@@ -181,8 +184,8 @@ check('chacha20poly1305 detached decrypt round trips through the 5.x wrapper sha
     find('DETACHED_CHACHA') === 'DETACHED_CHACHA=abc', find('DETACHED_CHACHA'));
 check('xchacha20poly1305 detached decrypt round trips through the 5.x wrapper shape',
     find('DETACHED_XCHACHA') === 'DETACHED_XCHACHA=abc', find('DETACHED_XCHACHA'));
-check('secretstream refuses a counter that would reuse a (key, nonce) pair',
-    find('COUNTER_FULL') === 'COUNTER_FULL=refused', find('COUNTER_FULL'));
+check('libsodium secretstream rekeys and resets the counter at wrap instead of reusing a nonce',
+    find('COUNTER_WRAP') === 'COUNTER_WRAP=true,1', find('COUNTER_WRAP'));
 
 check('local bootstrapper is ready', find('BOOT_READY') === 'BOOT_READY=true', find('BOOT_READY'));
 check('server peer DHT is ready', find('A_READY') === 'A_READY=true', find('A_READY'));

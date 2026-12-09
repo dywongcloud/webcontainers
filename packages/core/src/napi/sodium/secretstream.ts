@@ -1,22 +1,21 @@
 /*
- * The crypto_secretstream_xchacha20poly1305_* bindings the hyperswarm/hyperdht crypto path calls
- * through sodium-secretstream. The stream state lives entirely in the caller-owned 52-byte buffer:
+ * crypto_secretstream_xchacha20poly1305_* as libsodium implements it, so a remote peer running the
+ * native sodium-native add-on can open frames this shim pushes and vice versa. The 52-byte
+ * caller-owned state is libsodium's struct, byte for byte:
  *
- *   key(32) || header[0..16) || counter(4 LE)
+ *   k(32) || nonce(12) || _pad(8)      nonce = counter(4 LE) || inonce(8)
  *
- * The header is 24 random bytes; only its first 16 are carried in the state. Each message is sealed
- * with @noble/ciphers/chacha's xchacha20poly1305 under the state key and the 24-byte nonce
- * header[0..16) || counter || zeros(4), with additional data tag || ad, and is written as
- * tag(1) || MAC(16) || ciphertext(m). The counter advances by one after every successful push or
- * pull, sodium_increment-style over its four little-endian bytes.
- *
- * THIS IS SELF-CONSISTENT BETWEEN TWO SHIM PEERS, NOT libsodium WIRE-COMPATIBLE: libsodium derives
- * its key and nonce from the header, encrypts the tag byte and appends its MAC, and rekeys on the
- * TAG_REKEY/TAG_FINAL transitions. A ciphertext from the real add-on does not open here, and a
- * ciphertext made here does not open in the real add-on. The offline in-container flow only ever
- * pairs two guests running this shim.
+ * init_push draws a 24-byte header, derives k with HChaCha20(key, header[0..16]), sets counter to 1
+ * and takes inonce from header[16..24]; init_pull rebuilds the same state from a received header.
+ * Every message uses the IETF ChaCha20 stream under (k, state.nonce): counter 0 gives the 64-byte
+ * Poly1305 key block, counter 1 encrypts the 64-byte tag block and counter 2 encrypts the message.
+ * The MAC covers ad || pad || tag block || ciphertext || pad || u64le(adlen) || u64le(64 + mlen),
+ * and the frame is tag(1) || ciphertext(m) || mac(16). After each frame the first eight MAC bytes
+ * are XORed into inonce and the counter increments; TAG_REKEY/TAG_FINAL or a counter wrap rekeys.
  */
-import { aeadOpen, aeadSeal, generichash, randomValues } from './primitives';
+import { hchacha } from '@noble/ciphers/chacha';
+import { poly1305 } from '@noble/ciphers/_poly1305';
+import { chacha20, constantTimeEqual, randomValues } from './primitives';
 import {
     argv,
     assertLength,
@@ -28,15 +27,21 @@ import {
 } from './support';
 
 const KEYBYTES = 32;
-const HEADERBYTES = 24;
-const HEADER_PREFIX_BYTES = 16;
 const COUNTERBYTES = 4;
-const COUNTER_OFFSET = KEYBYTES + HEADER_PREFIX_BYTES;
-const STATEBYTES = KEYBYTES + HEADER_PREFIX_BYTES + COUNTERBYTES;
+const INONCEBYTES = 8;
+const NONCEBYTES = COUNTERBYTES + INONCEBYTES;
+const PADBYTES = 8;
+const STATEBYTES = KEYBYTES + NONCEBYTES + PADBYTES;
+const COUNTER_OFFSET = KEYBYTES;
+const INONCE_OFFSET = COUNTER_OFFSET + COUNTERBYTES;
+const HEADERBYTES = 24;
+const HCHACHA_INPUTBYTES = 16;
+const BLOCKBYTES = 64;
 const ABYTES = 17;
 const TAGBYTES = 1;
 const MACBYTES = 16;
-const NPUBBYTES = 24;
+const ONETIMEAUTH_KEYBYTES = 32;
+const TAG_REKEY = 2;
 const MAX_MESSAGEBYTES = 0xffffffff;
 
 const STATEBYTES_NAME = 'crypto_secretstream_xchacha20poly1305_STATEBYTES';
@@ -45,9 +50,55 @@ const KEYBYTES_NAME = 'crypto_secretstream_xchacha20poly1305_KEYBYTES';
 const ABYTES_NAME = 'crypto_secretstream_xchacha20poly1305_ABYTES';
 const TAGBYTES_NAME = 'crypto_secretstream_xchacha20poly1305_TAGBYTES';
 
+/** The ChaCha20 constant "expand 32-byte k" as the four little-endian words the core loads. */
+const SIGMA = new Uint32Array([0x61707865, 0x3320646e, 0x79622d32, 0x6b206574]);
+
+/** The zero padding libsodium feeds to crypto_onetimeauth_poly1305_update, never written to. */
+const PAD0 = new Uint8Array(16);
+
 /** The additional-data argument the wrapper passes as an empty typed array and callers may pass as null. */
 function optionalAd(value: unknown): Uint8Array {
     return value === null || value === undefined ? new Uint8Array(0) : typedArray(value, 'ad');
+}
+
+/** Little-endian words of a byte string, whatever the host's own endianness is. */
+function toWords(bytes: Uint8Array): Uint32Array {
+    const words = new Uint32Array(bytes.length >>> 2);
+    for (let i = 0; i < words.length; i++) {
+        words[i] =
+            (bytes[i * 4] | (bytes[i * 4 + 1] << 8) | (bytes[i * 4 + 2] << 16) | (bytes[i * 4 + 3] << 24)) >>> 0;
+    }
+    return words;
+}
+
+/** The bytes of little-endian words. */
+function fromWords(words: Uint32Array): Uint8Array {
+    const bytes = new Uint8Array(words.length * 4);
+    for (let i = 0; i < words.length; i++) {
+        bytes[i * 4] = words[i];
+        bytes[i * 4 + 1] = words[i] >>> 8;
+        bytes[i * 4 + 2] = words[i] >>> 16;
+        bytes[i * 4 + 3] = words[i] >>> 24;
+    }
+    return bytes;
+}
+
+/** crypto_core_hchacha20(out, in, key, NULL): twenty rounds, no feed-forward add. */
+function coreHchacha(key: Uint8Array, input: Uint8Array): Uint8Array {
+    const out = new Uint32Array(8);
+    hchacha(SIGMA, toWords(key), toWords(input), out);
+    return fromWords(out);
+}
+
+/** STORE64_LE of a length that always fits exactly in a double. */
+function u64le(value: number): Uint8Array {
+    const out = new Uint8Array(8);
+    let rest = value;
+    for (let i = 0; i < 8; i++) {
+        out[i] = rest % 256;
+        rest = Math.floor(rest / 256);
+    }
+    return out;
 }
 
 function checkedState(value: unknown): Uint8Array {
@@ -56,39 +107,85 @@ function checkedState(value: unknown): Uint8Array {
     return state;
 }
 
-/** sodium_increment over the four counter bytes of the state, with the carry dropped at overflow. */
+/** The 12-byte IETF ChaCha20 nonce carried in the state, as a live view of the caller's buffer. */
+function nonceOf(state: Uint8Array): Uint8Array {
+    return state.subarray(COUNTER_OFFSET, COUNTER_OFFSET + NONCEBYTES);
+}
+
+/** _crypto_secretstream_xchacha20poly1305_counter_reset: [1, 0, 0, 0], little-endian. */
+function counterReset(state: Uint8Array): void {
+    state.fill(0, COUNTER_OFFSET, INONCE_OFFSET);
+    state[COUNTER_OFFSET] = 1;
+}
+
+/** sodium_increment over just the four counter bytes, with the carry dropped at overflow. */
 function incrementCounter(state: Uint8Array): void {
     let carry = 1;
-    for (let i = COUNTER_OFFSET; i < COUNTER_OFFSET + COUNTERBYTES && carry; i++) {
+    for (let i = COUNTER_OFFSET; i < INONCE_OFFSET && carry; i++) {
         const sum = state[i] + carry;
         state[i] = sum & 0xff;
         carry = sum >> 8;
     }
 }
 
-/** Refuse the last counter value: the nonce must never repeat under the same state key. */
-function counterFull(state: Uint8Array): boolean {
-    for (let i = COUNTER_OFFSET; i < COUNTER_OFFSET + COUNTERBYTES; i++) {
-        if (state[i] !== 0xff) return false;
+function counterIsZero(state: Uint8Array): boolean {
+    for (let i = COUNTER_OFFSET; i < INONCE_OFFSET; i++) {
+        if (state[i] !== 0) return false;
     }
     return true;
 }
 
-/** The 24-byte XChaCha20 nonce for the message at the state's current counter. */
-function nonceOf(state: Uint8Array): Uint8Array {
-    const nonce = new Uint8Array(NPUBBYTES);
-    nonce.set(state.subarray(KEYBYTES, COUNTER_OFFSET), 0);
-    nonce.set(state.subarray(COUNTER_OFFSET, COUNTER_OFFSET + COUNTERBYTES), HEADER_PREFIX_BYTES);
-    // The trailing four bytes stay zero, so the counter is the only changing part of the nonce.
-    return nonce;
+/** init_push / init_pull: derive k, reset the counter, load inonce and zero the struct padding. */
+function initState(state: Uint8Array, k: Uint8Array, header: Uint8Array): void {
+    write(state.subarray(0, KEYBYTES), coreHchacha(k, header.subarray(0, HCHACHA_INPUTBYTES)));
+    state.fill(0, COUNTER_OFFSET);
+    state[COUNTER_OFFSET] = 1;
+    state.set(header.subarray(HCHACHA_INPUTBYTES, HEADERBYTES), INONCE_OFFSET);
 }
 
-/** The AEAD additional data is the cleartext tag byte followed by the caller's ad. */
-function aeadAd(tag: number, ad: Uint8Array): Uint8Array {
-    const joined = new Uint8Array(TAGBYTES + ad.length);
-    joined[0] = tag;
-    joined.set(ad, TAGBYTES);
-    return joined;
+/**
+ * crypto_secretstream_xchacha20poly1305_rekey: XOR k || inonce with the ChaCha20 stream under
+ * (k, state.nonce) at counter 0, then split the 40 bytes back into k and inonce.
+ */
+function rekeyState(state: Uint8Array): void {
+    const input = new Uint8Array(KEYBYTES + INONCEBYTES);
+    input.set(state.subarray(0, KEYBYTES), 0);
+    input.set(state.subarray(INONCE_OFFSET, INONCE_OFFSET + INONCEBYTES), KEYBYTES);
+    const next = chacha20(state.subarray(0, KEYBYTES), nonceOf(state), input, undefined, 0);
+    write(state.subarray(0, KEYBYTES), next.subarray(0, KEYBYTES));
+    state.set(next.subarray(KEYBYTES, KEYBYTES + INONCEBYTES), INONCE_OFFSET);
+    counterReset(state);
+}
+
+/**
+ * The Poly1305 MAC of one frame. libsodium's second pad length is
+ * (0x10 - (sizeof block) + mlen) & 0xf, NOT the block-aligning (0x10 - (sizeof block + mlen)) & 0xf:
+ * its own source comments call that out and the misaligned input is part of the wire format.
+ */
+function macOf(
+    polyKey: Uint8Array,
+    ad: Uint8Array,
+    tagBlock: Uint8Array,
+    ct: Uint8Array
+): Uint8Array {
+    const auth = poly1305.create(polyKey);
+    auth.update(ad);
+    auth.update(PAD0.subarray(0, (0x10 - ad.length) & 0xf));
+    auth.update(tagBlock);
+    auth.update(ct);
+    auth.update(PAD0.subarray(0, (0x10 - BLOCKBYTES + ct.length) & 0xf));
+    auth.update(u64le(ad.length));
+    auth.update(u64le(BLOCKBYTES + ct.length));
+    return auth.digest();
+}
+
+/** XOR_BUF(STATE_INONCE, mac) then sodium_increment, then the TAG_REKEY / wrap rekey test. */
+function advanceState(state: Uint8Array, mac: Uint8Array, tag: number): void {
+    for (let i = 0; i < INONCEBYTES; i++) {
+        state[INONCE_OFFSET + i] ^= mac[i];
+    }
+    incrementCounter(state);
+    if ((tag & TAG_REKEY) !== 0 || counterIsZero(state)) rekeyState(state);
 }
 
 function keygen(args: IArguments): undefined {
@@ -108,9 +205,7 @@ function initPush(args: IArguments): number {
     assertLength(k.length, KEYBYTES, 'k', KEYBYTES_NAME);
     const generated = randomValues(HEADERBYTES);
     write(header, generated);
-    write(state.subarray(0, KEYBYTES), k);
-    write(state.subarray(KEYBYTES, COUNTER_OFFSET), generated.subarray(0, HEADER_PREFIX_BYTES));
-    state.fill(0, COUNTER_OFFSET, COUNTER_OFFSET + COUNTERBYTES);
+    initState(state, k, generated);
     return 0;
 }
 
@@ -121,9 +216,7 @@ function initPull(args: IArguments): number {
     const k = typedArray(args[2], 'k');
     assertLength(header.length, HEADERBYTES, 'header', HEADERBYTES_NAME);
     assertLength(k.length, KEYBYTES, 'k', KEYBYTES_NAME);
-    write(state.subarray(0, KEYBYTES), k);
-    write(state.subarray(KEYBYTES, COUNTER_OFFSET), header.subarray(0, HEADER_PREFIX_BYTES));
-    state.fill(0, COUNTER_OFFSET, COUNTER_OFFSET + COUNTERBYTES);
+    initState(state, k, header);
     return 0;
 }
 
@@ -136,15 +229,20 @@ function push(args: IArguments): number {
     const tag = uint32(args[4], 'tag') & 0xff;
     throws(c.length !== m.length + ABYTES, "c must 'm.byteLength + " + ABYTES_NAME + "' bytes");
     throws(m.length > MAX_MESSAGEBYTES, 'm.byteLength must be a 32bit integer');
-    /* At most 2^32 - 1 messages per state; failing closed here, rather than wrapping the
-       counter, is what keeps every (key, nonce) pair unique between two shim peers. */
-    if (counterFull(state)) return -1;
-    const sealed = aeadSeal('xchacha20poly1305', m, aeadAd(tag, ad), nonceOf(state), state.subarray(0, KEYBYTES));
-    c[0] = tag;
-    c.set(sealed.subarray(m.length), TAGBYTES);
-    c.set(sealed.subarray(0, m.length), TAGBYTES + MACBYTES);
-    incrementCounter(state);
-    return 0;
+    const k = state.subarray(0, KEYBYTES);
+    const nonce = nonceOf(state);
+    const block0 = chacha20(k, nonce, new Uint8Array(BLOCKBYTES), undefined, 0);
+    const tagBlock = new Uint8Array(BLOCKBYTES);
+    tagBlock[0] = tag;
+    /* crypto_stream_chacha20_ietf_xor_ic at counter 1: the encrypted 64-byte tag block. */
+    const encryptedBlock = chacha20(k, nonce, tagBlock, undefined, 1);
+    c[0] = encryptedBlock[0];
+    const ct = chacha20(k, nonce, m, undefined, 2);
+    c.set(ct, TAGBYTES);
+    const mac = macOf(block0.subarray(0, ONETIMEAUTH_KEYBYTES), ad, encryptedBlock, ct);
+    c.set(mac, TAGBYTES + ct.length);
+    advanceState(state, mac, tag);
+    return ct.length + ABYTES;
 }
 
 function pull(args: IArguments): number {
@@ -158,34 +256,34 @@ function pull(args: IArguments): number {
     assertMinLength(c.length, ABYTES, 'c', ABYTES_NAME);
     throws(m.length !== c.length - ABYTES, "m must 'c.byteLength - " + ABYTES_NAME + "' bytes");
     throws(m.length > MAX_MESSAGEBYTES, 'm.byteLength must be a 32bit integer');
-    const tagByte = c[0];
-    const joined = new Uint8Array(m.length + MACBYTES);
-    joined.set(c.subarray(TAGBYTES + MACBYTES), 0);
-    joined.set(c.subarray(TAGBYTES, TAGBYTES + MACBYTES), m.length);
-    let opened: Uint8Array;
-    if (counterFull(state)) return -1;
-    try {
-        opened = aeadOpen(
-            'xchacha20poly1305', joined, aeadAd(tagByte, ad), nonceOf(state), state.subarray(0, KEYBYTES)
-        );
-    } catch {
-        // The wrapper throws 'pull failed' for any negative status. A rejected MAC leaves the
-        // message, the tag buffer and the counter alone so the peer stays in sync.
+    const mlen = m.length;
+    /* libsodium sets *tag_p = 0xff up front, before any MAC check. */
+    tag[0] = 0xff;
+    const k = state.subarray(0, KEYBYTES);
+    const nonce = nonceOf(state);
+    const block0 = chacha20(k, nonce, new Uint8Array(BLOCKBYTES), undefined, 0);
+    /* XOR the zero block at counter 1, then put the received encrypted tag byte back: the MAC
+       covers the encrypted tag block, not the decrypted tag. */
+    const encryptedBlock = chacha20(k, nonce, new Uint8Array(BLOCKBYTES), undefined, 1);
+    const clearTag = c[0] ^ encryptedBlock[0];
+    encryptedBlock[0] = c[0];
+    const ct = c.subarray(TAGBYTES, TAGBYTES + mlen);
+    const mac = macOf(block0.subarray(0, ONETIMEAUTH_KEYBYTES), ad, encryptedBlock, ct);
+    const storedMac = c.subarray(TAGBYTES + mlen, TAGBYTES + mlen + MACBYTES);
+    if (!constantTimeEqual(mac, storedMac)) {
+        /* A rejected MAC leaves the message and the 52-byte state untouched. */
         return -1;
     }
-    write(m, opened);
-    tag[0] = tagByte;
-    incrementCounter(state);
-    return 0;
+    write(m, chacha20(k, nonce, ct, undefined, 2));
+    tag[0] = clearTag;
+    advanceState(state, mac, clearTag);
+    return mlen;
 }
 
-/** A deterministic key rotation both peers can apply at the same message: no wire-compatible rekey. */
 function rekey(args: IArguments): number {
     argv(args, 1, 'crypto_secretstream_xchacha20poly1305_rekey');
     const state = checkedState(args[0]);
-    const next = generichash(state.subarray(0, COUNTER_OFFSET + COUNTERBYTES), new Uint8Array(0), KEYBYTES);
-    write(state.subarray(0, KEYBYTES), next);
-    state.fill(0, COUNTER_OFFSET, COUNTER_OFFSET + COUNTERBYTES);
+    rekeyState(state);
     return 0;
 }
 

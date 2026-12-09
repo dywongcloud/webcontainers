@@ -2,12 +2,14 @@
  * The 33 functions of udx-native 1.22.3's Node-API binding (binding.cc:1798-1830)
  * in JavaScript, over the UDP surface of NAPI_HOST (bind/send/close/lookup).
  *
- * Scope: UDP over the guest hub, with names resolved by the guest's DNS path. Raw datagrams (dht-rpc) go straight to
- * the UDXSocket 'message' event. Datagrams with the OWCU magic carry this shim's
- * own stream framing (see frames.ts); both ends of a stream are this shim, so
- * there is NO native UDX wire interop, congestion control, retransmission,
- * holepunching or relay. The guest UDP hub is lossless, so an ack callback is
- * deferred after a send instead of being driven by a received packet.
+ * Wire scope: REAL native UDX packets (libudx `udx_write_header` /
+ * `process_packet`), so a stream here can talk to a host-side udx-native peer
+ * through the gateway's policy-judged UDP association. Raw datagrams (dht-rpc)
+ * go straight to the UDXSocket 'message' event. Per-stream seq/ack/remoteSeq/
+ * rwnd drive DATA, pure ACK/SACK, END, DESTROY, HEARTBEAT and MESSAGE, with an
+ * ack-driven `_onack` and a bounded out-of-order queue. NOT implemented: BBR
+ * congestion control, retransmission, in-band checksums, MTU probing, path
+ * migration or relaying; see the witness ceilings.
  *
  * Callback receivers: the native binding keeps a persistent reference to the
  * `ctx` passed at init and calls each callback with that object as `this`. Every
@@ -24,19 +26,26 @@ import {
     SEND_BUFFER_SIZE,
 } from './constants';
 import {
-    HEADER_SIZE,
+    DEFAULT_RWND_MAX,
+    MAX_DATA_PAYLOAD,
     MAX_FRAME_PAYLOAD,
+    MAX_SACK_PAIRS,
     TYPE_CLOSE,
     TYPE_DATA,
     TYPE_END,
+    TYPE_HEARTBEAT,
     TYPE_MSG,
+    TYPE_SACK,
     bufferOf,
-    buildFrame,
+    buildPacket,
     bytesOf,
     decodeFrame,
     isFramed,
     joinBuffers,
+    seqCompare,
+    seqDiff,
     type Frame,
+    type SackRange,
 } from './frames';
 import {
     Deferred,
@@ -44,6 +53,7 @@ import {
     handleOf,
     type Callback,
     type NapiHost,
+    type QueuedWrite,
     type SocketState,
     type StreamCallbacks,
     type StreamState,
@@ -52,6 +62,13 @@ import {
 } from './state';
 
 export type BindingFunction = (...args: unknown[]) => unknown;
+
+/** Bounded state, so one hostile peer cannot grow the guest without limit. */
+const MAX_OUT_OF_ORDER = 64;
+const MAX_ACK_SCAN = 4096;
+const MAX_HEARTBEATS = 8;
+/** Opaque scratch space for lib/stream.js's write request allocator, NOT the wire header size. */
+const WRITE_HANDLE_SIZE = 32;
 
 /** lib/ip.js's IPv4 pattern, plus a bounded IPv6 literal check. */
 function ipFamily(text: string): number {
@@ -66,6 +83,12 @@ function lookupNoname(name: string, cause?: unknown): Error {
     const error = new Error('EAI_NONAME: ' + name + (detail === '' ? '' : ' (' + detail + ')'));
     (error as Error & { code: string }).code = 'EAI_NONAME';
     return error;
+}
+
+/** IPv4-mapped IPv6 addresses name the same peer as their IPv4 suffix. */
+function normalizedHost(value: string): string {
+    if (value.startsWith('::ffff:')) return value.slice(7);
+    return value;
 }
 
 export function createFunctions(host: NapiHost): Record<string, BindingFunction> {
@@ -84,7 +107,7 @@ export function createFunctions(host: NapiHost): Record<string, BindingFunction>
 
     /** A named error that reaches streamx through _onclose instead of a swallowed RangeError. */
     function frameTooLarge(): Error {
-        const error = new Error('OWCU frame exceeds the bounded in-container payload size');
+        const error = new Error('UDX frame exceeds the bounded in-container payload size');
         (error as Error & { code: string }).code = 'ERR_OWC_UDX_FRAME_TOO_LARGE';
         return error;
     }
@@ -144,33 +167,149 @@ export function createFunctions(host: NapiHost): Record<string, BindingFunction>
         try {
             return !!host.udp.send(socket.binding, text(address), number(port), bytes);
         } catch (error) {
-            /* A destination the loopback hub has no route to (or an unbound sender)
-               is a dropped datagram, as UDP is; never throw out of a capability. */
+            /* A destination the UDP association has no route to (or an unbound
+               sender) is a dropped datagram, as UDP is; never throw out of a
+               capability call. */
             return false;
         }
     }
 
-    function sendFrame(stream: StreamState, type: number, payload: Uint8Array): boolean {
+    /** One native UDX datagram. `seq` is the field the caller wants on the wire. */
+    function sendPacket(stream: StreamState, seq: number, type: number, payload: Uint8Array, sacks: readonly SackRange[] = []): boolean {
         const socket = stream.socket;
-        if (socket === null || payload.byteLength > MAX_FRAME_PAYLOAD) return false;
-        stream.seq++;
-        const frame = buildFrame(type, stream.remoteId, stream.id, stream.seq, payload);
-        return sendDatagram(socket, stream.remoteHost || '127.0.0.1', stream.remotePort, frame);
+        if (socket === null || stream.closed) return false;
+        if (payload.byteLength > MAX_FRAME_PAYLOAD || sacks.length * 8 > 255) return false;
+        const bytes = buildPacket({
+            type: sacks.length > 0 ? type | TYPE_SACK : type,
+            destination: stream.remoteId,
+            seq,
+            ack: stream.ack,
+            rwnd: DEFAULT_RWND_MAX,
+            sacks,
+            payload,
+        });
+        return sendDatagram(socket, stream.remoteHost || '127.0.0.1', stream.remotePort, bytes);
+    }
+
+    /** Contiguous ranges of inbound seqs held ahead of `ack`, as native SACK blocks. */
+    function sackRanges(stream: StreamState): SackRange[] {
+        const seqs: number[] = [];
+        for (const seq of stream.outOfOrder.keys()) {
+            const distance = seqDiff(seq, stream.ack);
+            if (distance > 0 && distance < MAX_OUT_OF_ORDER) seqs.push(seq);
+        }
+        seqs.sort((a, b) => seqDiff(a, b));
+        const ranges: SackRange[] = [];
+        for (const seq of seqs) {
+            const last = ranges[ranges.length - 1];
+            if (last !== undefined && last.end === seq >>> 0) last.end = (seq + 1) >>> 0;
+            else if (ranges.length < MAX_SACK_PAIRS) ranges.push({ start: seq >>> 0, end: (seq + 1) >>> 0 });
+        }
+        return ranges.slice(0, MAX_SACK_PAIRS);
+    }
+
+    /** A pure ACK (or a SACK-only ACK), exactly what native send_ack() emits. */
+    function sendAck(stream: StreamState): void {
+        if (stream.closed || stream.socket === null) return;
+        sendPacket(stream, stream.seq, 0, new Uint8Array(0), sackRanges(stream));
+    }
+
+    /** Prompt ACK as a one-shot guest macrotask; native's retransmit timers need it. */
+    function scheduleAck(stream: StreamState): void {
+        if (stream.closed || stream.ackScheduled) return;
+        stream.ackScheduled = true;
+        stream.timers.later(() => {
+            stream.ackScheduled = false;
+            sendAck(stream);
+        });
+    }
+
+    /** A HEARTBEAT elicits a pure ACK from native even if its delayed ACK was lost. */
+    function scheduleHeartbeat(stream: StreamState, budget = MAX_HEARTBEATS): void {
+        if (stream.closed || stream.pending.size === 0 || budget <= 0 || stream.heartbeatScheduled) return;
+        stream.heartbeatScheduled = true;
+        stream.timers.after(50, () => {
+            stream.heartbeatScheduled = false;
+            if (stream.closed || stream.pending.size === 0) return;
+            sendPacket(stream, stream.seq, TYPE_HEARTBEAT, new Uint8Array(0));
+            scheduleHeartbeat(stream, budget - 1);
+        });
+    }
+
+    /** Fires _onack for one DATA packet the peer acknowledged (ack field or SACK). */
+    function ackSeq(stream: StreamState, seq: number): void {
+        const packet = stream.packets.get(seq);
+        if (packet === undefined) return;
+        stream.packets.delete(seq);
+        stream.inflightBytes = Math.max(0, stream.inflightBytes - packet.size);
+        const pending = stream.pending.get(packet.rid);
+        if (pending !== undefined) {
+            pending.remaining--;
+            if (pending.remaining <= 0) {
+                stream.pending.delete(packet.rid);
+                const rid = packet.rid;
+                stream.timers.later(() => stream.cb.onack.call(stream.ctx, rid));
+            }
+        }
+    }
+
+    /** Send queued writes while they fit the peer's advertised rwnd. */
+    function pumpWrites(stream: StreamState): void {
+        if (stream.closed || stream.socket === null) return;
+        let guard = 0;
+        while (stream.queued.length > 0 && guard++ < MAX_ACK_SCAN) {
+            const write = stream.queued[0];
+            const size = Math.min(MAX_DATA_PAYLOAD, write.payload.byteLength - write.at);
+            /* Native bounds inflight by min(cwnd, rwnd / max_payload); we bound
+               the bytes in flight by the peer's advertised byte window. */
+            if (size > stream.rwnd - stream.inflightBytes) break;
+            const last = write.at + size >= write.payload.byteLength;
+            const type = (size > 0 ? TYPE_DATA : 0) | (last ? write.type & TYPE_END : 0);
+            const seq = stream.seq;
+            const chunk = write.payload.subarray(write.at, write.at + size);
+            if (!sendPacket(stream, seq, type, chunk, sackRanges(stream))) break;
+            stream.seq = (stream.seq + 1) >>> 0;
+            stream.packets.set(seq, { rid: write.rid, size });
+            stream.inflightBytes += size;
+            write.at += size;
+            if (write.at >= write.payload.byteLength) stream.queued.shift();
+        }
+        if (stream.pending.size > 0 && stream.queued.length === 0) scheduleHeartbeat(stream);
+    }
+
+    /** Queue a stream write, split into base-MTU DATA packets with one seq each. */
+    function queueWrite(stream: StreamState, rid: number, type: number, payload: Uint8Array): boolean {
+        if (payload.byteLength > MAX_FRAME_PAYLOAD) return false;
+        const packets = Math.max(1, Math.ceil(payload.byteLength / MAX_DATA_PAYLOAD));
+        stream.pending.set(rid, { remaining: packets, type });
+        const write: QueuedWrite = { rid, type, payload, at: 0 };
+        stream.queued.push(write);
+        pumpWrites(stream);
+        return true;
     }
 
     /** Removes the stream from every registry, then schedules _onclose exactly once. */
     function closeStream(stream: StreamState, err: number | Error): void {
         if (stream.closed) return;
         stream.closed = true;
+        /* native clear_outgoing_packets() cancels outstanding writes; do the same
+           so lib/stream.js frees its write requests and flush() settles. */
+        for (const rid of [...stream.pending.keys()]) {
+            stream.timers.later(() => stream.cb.onack.call(stream.ctx, rid));
+        }
+        stream.pending.clear();
+        stream.packets.clear();
+        stream.queued.length = 0;
+        /* Ack and send completions are pending macrotasks on this same Deferred.
+           Run them before teardown; cancelling them here would leave promises
+           hanging. The socket is still attached so a pending pure ACK can go out. */
+        stream.timers.flush();
         if (stream.socket !== null) {
             stream.socket.streams.delete(stream.id);
             stream.socket = null;
         }
         stream.udx.streamsById.delete(stream.id);
-        /* Ack and send completions are pending macrotasks on this same Deferred. Run them before
-           teardown so lib/stream.js frees its write requests and settles flush()/send() promises;
-           cancelling them here would leave those promises hanging. */
-        stream.timers.flush();
+        stream.outOfOrder.clear();
         stream.timers.later(() => stream.cb.onclose.call(stream.ctx, err));
     }
 
@@ -184,13 +323,15 @@ export function createFunctions(host: NapiHost): Record<string, BindingFunction>
         stream.remoteFamily = family;
         stream.associated = true;
         socket.streams.set(stream.id, stream);
+        pumpWrites(stream);
     }
 
     /**
-     * A frame for a stream that has not connected yet: hyperdht's firewall hook
+     * A packet for a stream that has not connected yet: hyperdht's firewall hook
      * is what calls stream.connect(), so adopt the sender's rinfo first, then let
-     * _onfirewall decide (1 blocks, 0 allows), then deliver the frame through
-     * whichever socket connect() selected.
+     * _onfirewall decide (1 blocks, 0 allows), then deliver the packet through
+     * whichever socket connect() selected. Native has NO source id on the wire;
+     * the remote_id comes from connect(), not from the packet.
      */
     function adoptBeforeConnect(stream: StreamState, socket: SocketState, frame: Frame, address: string, port: number, family: number): boolean {
         stream.socket = socket;
@@ -214,55 +355,126 @@ export function createFunctions(host: NapiHost): Record<string, BindingFunction>
         return true;
     }
 
+    /** The peer's ack field and SACK extension acknowledge our DATA packets. */
+    function processAck(stream: StreamState, frame: Frame): boolean {
+        /* native: `if (seq_compare(stream->seq, ack) < 0) return 1;` */
+        if (seqCompare(stream.seq, frame.ack) < 0) return false;
+        if (seqCompare(frame.ack, stream.remoteAcked) >= 0) stream.rwnd = frame.rwnd;
+        for (let seq = stream.remoteAcked, n = 0;
+            seqCompare(seq, frame.ack) < 0 && n < MAX_ACK_SCAN;
+            seq = (seq + 1) >>> 0, n++) {
+            ackSeq(stream, seq);
+        }
+        if (seqCompare(frame.ack, stream.remoteAcked) > 0) stream.remoteAcked = frame.ack;
+        for (let i = 0, n = 0; i < frame.sacks.length; i++) {
+            const range = frame.sacks[i];
+            if (seqDiff(range.end, stream.seq) > 0 || seqDiff(range.start, range.end) >= 0) continue;
+            for (let seq = range.start; seqCompare(seq, range.end) < 0 && n++ < MAX_ACK_SCAN; seq = (seq + 1) >>> 0) {
+                ackSeq(stream, seq);
+            }
+        }
+        pumpWrites(stream);
+        return true;
+    }
+
+    /** Deliver one in-order inbound DATA/END packet to streamx. */
+    function deliverInbound(stream: StreamState, frame: Frame, udx: UdxState): void {
+        const len = frame.length;
+        if ((frame.type & (TYPE_DATA | TYPE_END)) !== 0) stream.ack = (stream.ack + 1) >>> 0;
+        if ((frame.type & TYPE_END) !== 0) {
+            if (len > 0) {
+                ensureData(stream, len);
+                stream.dataBuffer.set(frame.payload, 0);
+            }
+            stream.cb.onend.call(stream.ctx, len);
+            adoptData(stream, undefined);
+            /* ACK the EOF before detaching, as native send_ack() does. */
+            sendAck(stream);
+            closeStream(stream, 0);
+            return;
+        }
+        if ((frame.type & TYPE_DATA) !== 0 && len > 0) {
+            ensureData(stream, len);
+            stream.dataBuffer.set(frame.payload, 0);
+            adoptData(stream, stream.cb.ondata.call(stream.ctx, len), len);
+        }
+        void udx;
+    }
+
+    /** Deliver contiguous packets held out of order. */
+    function drainOutOfOrder(stream: StreamState, udx: UdxState): void {
+        for (let n = 0; n < MAX_OUT_OF_ORDER; n++) {
+            const frame = stream.outOfOrder.get(stream.ack);
+            if (frame === undefined) return;
+            stream.outOfOrder.delete(stream.ack);
+            deliverInbound(stream, frame, udx);
+            if (stream.closed) return;
+        }
+    }
+
     function deliverFrame(socket: SocketState, frame: Frame, address: string, port: number, family: number): void {
         const udx = socket.udx;
+        /* native process_packet: `udx_stream_entry_get(udx, local_id)` where
+           local_id is the header's remote_id. There is no source id to check. */
         const stream = udx.streamsById.get(frame.destination);
         if (stream === undefined || stream.closed) return;
-        if (stream.remoteId !== 0 && stream.remoteId !== frame.source) return;
         if (stream.socket === null) {
             if (!adoptBeforeConnect(stream, socket, frame, address, port, family)) return;
         } else if (stream.socket !== socket) {
             /* The stream was connected on another socket; only its own socket delivers. */
             return;
         }
+        /* The sender's address must be the stream's associated remote. */
+        if (normalizedHost(address) !== normalizedHost(stream.remoteHost) || number(port) !== stream.remotePort) return;
         const len = frame.length;
         if (len > MAX_FRAME_PAYLOAD) {
             closeStream(stream, frameTooLarge());
             return;
         }
-        switch (frame.type) {
-            case TYPE_DATA: {
-                if (len === 0) break;
-                ensureData(stream, len);
-                stream.dataBuffer.set(frame.payload, 0);
-                adoptData(stream, stream.cb.ondata.call(stream.ctx, len), len);
-                break;
+        const isData = (frame.type & (TYPE_DATA | TYPE_END)) !== 0;
+        const firstPacket = isData && !stream.received;
+        stream.remoteSeq = frame.seq;
+        if (isData) stream.received = true;
+        if ((frame.type & TYPE_HEARTBEAT) !== 0) {
+            /* native: `if (is_probe) { send_ack(stream); return 1; }` */
+            sendAck(stream);
+            return;
+        }
+        if ((frame.type & TYPE_MSG) !== 0) {
+            ensureMessage(udx, len, stream.ctx, stream.cb.reallocMessage);
+            udx.messageBuffer.set(frame.payload, 0);
+            adoptMessage(udx, stream.cb.onmessage.call(stream.ctx, len), stream.ctx, stream.cb.reallocMessage, len);
+        }
+        if ((frame.type & TYPE_CLOSE) !== 0) {
+            /* native: close_stream(stream, UV_ECONNRESET) on DESTROY. */
+            closeStream(stream, 0);
+            return;
+        }
+        if ((frame.type & (TYPE_DATA | TYPE_END)) !== 0) {
+            const order = seqCompare(frame.seq, stream.ack);            if (order > 0 && firstPacket && stream.ack === 0 && stream.outOfOrder.size === 0) {
+                /* Native lets a resumed/holepunched stream start at a negotiated
+                   ack (`udx_stream_set_ack`), so adopt the first observed seq
+                   rather than inventing a gap we never saw. Later gaps are SACKed. */
+                stream.ack = frame.seq;
             }
-            case TYPE_END: {
-                if (len > 0) {
-                    ensureData(stream, len);
-                    stream.dataBuffer.set(frame.payload, 0);
-                }
-                stream.cb.onend.call(stream.ctx, len);
-                adoptData(stream, undefined);
-                closeStream(stream, 0);
-                break;
-            }
-            case TYPE_MSG: {
-                ensureMessage(udx, len, stream.ctx, stream.cb.reallocMessage);
-                udx.messageBuffer.set(frame.payload, 0);
-                adoptMessage(udx, stream.cb.onmessage.call(stream.ctx, len), stream.ctx, stream.cb.reallocMessage, len);
-                break;
-            }
-            case TYPE_CLOSE: {
-                closeStream(stream, 0);
-                break;
-            }
-            default: {
-                /* ACK and HELLO are reserved: the lossless hub needs no ack path. */
-                break;
+            if (order < 0 || (order > 0 && stream.outOfOrder.size >= MAX_OUT_OF_ORDER)) {
+                /* Duplicate or a gap we cannot buffer: a prompt ACK (with SACK
+                   ranges) makes the peer retransmit instead of spinning its RTO. */
+                scheduleAck(stream);
+            } else if (order > 0) {
+                if (!stream.outOfOrder.has(frame.seq)) stream.outOfOrder.set(frame.seq, frame);
+                drainOutOfOrder(stream, udx);
+                scheduleAck(stream);
+            } else {
+                deliverInbound(stream, frame, udx);
+                if (!stream.closed) drainOutOfOrder(stream, udx);
+                if (!stream.closed) scheduleAck(stream);
             }
         }
+        if (stream.closed) return;
+        /* native process_packet handles the peer's ack / SACK extension after the
+           DATA, END, MESSAGE and DESTROY paths (:1836-1945). */
+        processAck(stream, frame);
     }
 
     /** The onMessage callback host.udp.bind delivers on a host macrotask. */
@@ -365,7 +577,7 @@ export function createFunctions(host: NapiHost): Record<string, BindingFunction>
         },
 
         udx_napi_socket_set_membership() {
-            /* The loopback hub has no multicast groups. */
+            /* The UDP association has no multicast groups. */
             return 0;
         },
 
@@ -421,6 +633,17 @@ export function createFunctions(host: NapiHost): Record<string, BindingFunction>
                 remoteFamily: 0,
                 seq: 0,
                 ack: 0,
+                remoteSeq: 0,
+                rwnd: DEFAULT_RWND_MAX,
+                remoteAcked: 0,
+                inflightBytes: 0,
+                packets: new Map(),
+                pending: new Map(),
+                queued: [],
+                outOfOrder: new Map(),
+                received: false,
+                ackScheduled: false,
+                heartbeatScheduled: false,
                 associated: false,
                 closed: false,
                 timers: new Deferred(),
@@ -431,7 +654,11 @@ export function createFunctions(host: NapiHost): Record<string, BindingFunction>
 
         udx_napi_stream_set_seq(streamHandle, seq) {
             const stream = streamState(streamHandle);
-            if (stream) stream.seq = number(seq) >>> 0;
+            if (stream) {
+                stream.seq = number(seq) >>> 0;
+                /* native udx_stream_set_seq also sets remote_acked. */
+                stream.remoteAcked = stream.seq;
+            }
         },
 
         udx_napi_stream_set_ack(streamHandle, ack) {
@@ -440,7 +667,8 @@ export function createFunctions(host: NapiHost): Record<string, BindingFunction>
         },
 
         udx_napi_stream_set_keepalive() {
-            /* No keepalive: the hub has no loss and no idle timeout. */
+            /* Keepalive probes are not needed on the witnessed path: a pure ACK
+               is sent for every inbound DATA and every HEARTBEAT. */
         },
 
         udx_napi_stream_get_bw() {
@@ -475,7 +703,10 @@ export function createFunctions(host: NapiHost): Record<string, BindingFunction>
             const stream = streamState(streamHandle);
             if (stream === null) return 0;
             const rid = number(id);
-            if (!stream.closed && !sendFrame(stream, TYPE_MSG, bytesOf(buffer))) { closeStream(stream, frameTooLarge()); return 0; }
+            const payload = bytesOf(buffer);
+            if (payload.byteLength > MAX_FRAME_PAYLOAD) { closeStream(stream, frameTooLarge()); return 0; }
+            /* native udx_stream_send: MESSAGE header, no seq consumed. */
+            if (!stream.closed) sendPacket(stream, stream.seq, TYPE_MSG, payload);
             stream.timers.later(() => stream.cb.onsend.call(stream.ctx, rid, 0));
             return 0;
         },
@@ -488,40 +719,46 @@ export function createFunctions(host: NapiHost): Record<string, BindingFunction>
         udx_napi_stream_write(streamHandle, reqHandle, id, buffer) {
             const stream = streamState(streamHandle);
             if (stream === null) return 1;
-            const rid = number(id);
-            if (!stream.closed && !sendFrame(stream, TYPE_DATA, bytesOf(buffer))) { closeStream(stream, frameTooLarge()); return 1; }
-            stream.timers.later(() => stream.cb.onack.call(stream.ctx, rid));
+            if (!stream.closed && !queueWrite(stream, number(id), TYPE_DATA, bytesOf(buffer))) {
+                closeStream(stream, frameTooLarge());
+            }
             return 1;
         },
 
         udx_napi_stream_writev(streamHandle, reqHandle, id, buffers) {
             const stream = streamState(streamHandle);
             if (stream === null) return 1;
-            const rid = number(id);
             const payload = joinBuffers(Array.isArray(buffers) ? buffers : []);
-            if (!stream.closed && !sendFrame(stream, TYPE_DATA, payload)) { closeStream(stream, frameTooLarge()); return 1; }
-            stream.timers.later(() => stream.cb.onack.call(stream.ctx, rid));
+            if (!stream.closed && !queueWrite(stream, number(id), TYPE_DATA, payload)) {
+                closeStream(stream, frameTooLarge());
+            }
             return 1;
         },
 
         udx_napi_stream_write_sizeof(size) {
             const count = Math.max(1, Math.floor(number(size)) || 1);
-            return HEADER_SIZE + 8 * count;
+            return WRITE_HANDLE_SIZE + 8 * count;
         },
 
         udx_napi_stream_write_end(streamHandle, reqHandle, id, buffer) {
             const stream = streamState(streamHandle);
             if (stream === null) return 1;
-            const rid = number(id);
-            if (!stream.closed && !sendFrame(stream, TYPE_END, bytesOf(buffer))) { closeStream(stream, frameTooLarge()); return 1; }
-            stream.timers.later(() => stream.cb.onack.call(stream.ctx, rid));
+            if (!stream.closed && !queueWrite(stream, number(id), TYPE_END, bytesOf(buffer))) {
+                closeStream(stream, frameTooLarge());
+            }
             return 1;
         },
 
         udx_napi_stream_destroy(streamHandle) {
             const stream = streamState(streamHandle);
             if (stream === null) return 0;
-            if (!stream.closed) sendFrame(stream, TYPE_CLOSE, new Uint8Array(0));
+            if (!stream.closed) {
+                /* native udx_stream_destroy writes the header with the current
+                   seq, then increments it; DESTROY consumes a seq but no DATA. */
+                const seq = stream.seq;
+                sendPacket(stream, seq, TYPE_CLOSE, new Uint8Array(0));
+                stream.seq = (stream.seq + 1) >>> 0;
+            }
             closeStream(stream, 0);
             return 0;
         },

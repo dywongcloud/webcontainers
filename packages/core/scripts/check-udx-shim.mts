@@ -1,14 +1,15 @@
 /*
  * Bounded host-side regression checks for the udx-native Node-API shim's edge states that the
  * in-container hyperswarm witness cannot reach: a stream destroyed while an ack is deferred,
- * an OWCU DATA frame larger than the UDX realloc buffer, and frames past the payload bound.
+ * a native-format DATA frame larger than the UDX realloc buffer, frames past the payload bound,
+ * and a byte-level 32-pair native SACK-only ACK (libudx UDX_MAX_SACKS = 50).
  *
  * No container, gateway, browser or installed npm package is involved: createAddon() is driven
  * over an in-memory UDP hub with the same four-operation surface NAPI_HOST.udp supplies.
- * Gate floor: 5 CHECK PASS lines on success.
+ * Gate floor: 7 CHECK PASS lines on success.
  */
 import { createAddon } from '../src/napi/udx-native/index.ts';
-import { MAX_FRAME_PAYLOAD, TYPE_DATA, buildFrame } from '../src/napi/udx-native/frames.ts';
+import { MAX_FRAME_PAYLOAD, MAX_SACK_PAIRS, TYPE_DATA, buildFrame, decodeFrame } from '../src/napi/udx-native/frames.ts';
 
 const failures: string[] = [];
 function check(name: string, ok: boolean, detail = ''): void {
@@ -107,6 +108,28 @@ binding.udx_napi_stream_write(sender.handle, new Uint8Array(32), 9, new Uint8Arr
 await sleep(30);
 check('an over-bound write closes the stream with a named error and no ack',
     sender.events.includes('onclose ERR_OWC_UDX_FRAME_TOO_LARGE') && !sender.events.includes('onack 9'), sender.events.join(','));
+
+/* Byte-level counterexample from the final adversarial panel: a native send_ack with 32 SACK
+   pairs and data_offset 0. Native libudx parses header_len/8 = 32 blocks; a 31-pair cap silently
+   dropped the 32nd and left the guest's write unacked with no retransmission path. */
+const sackHeader = new Uint8Array(20);
+sackHeader.set([0xff, 1, 0x04, 0], 0);
+const sackView = new DataView(sackHeader.buffer);
+sackView.setUint32(4, 7, true);
+sackView.setUint32(8, 0x00400000, true);
+const sack = new Uint8Array(20 + 32 * 8);
+sack.set(sackHeader, 0);
+for (let i = 0; i < 32; i++) {
+    new DataView(sack.buffer).setUint32(20 + i * 8, 32 + i, true);
+    new DataView(sack.buffer).setUint32(24 + i * 8, 33 + i, true);
+}
+const decodedSack = decodeFrame(sack);
+check('a 276-byte native SACK-only ACK with 32 pairs decodes all 32 blocks',
+    decodedSack !== null && decodedSack.sacks.length === 32 && MAX_SACK_PAIRS === 50,
+    `pairs=${decodedSack?.sacks.length ?? -1} bytes=${sack.length}`);
+check('the last SACK block is not truncated by a 31-pair cap',
+    decodedSack !== null && decodedSack.sacks[31]?.start === 63 && decodedSack.sacks[31]?.end === 64,
+    JSON.stringify(decodedSack?.sacks[31]));
 
 if (failures.length > 0) { console.error(`${failures.length} checks failed`); process.exit(1); }
 console.log('all checks passed');

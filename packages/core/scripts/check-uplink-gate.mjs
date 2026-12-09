@@ -32,9 +32,11 @@ const SUITES = [
     /* Hyperswarm end to end over the in-container UDP hub: local DHT, two peers, encrypted data. */
     { name: 'check-hyperswarm', cwd: root, script: 'scripts/check-hyperswarm.mts', floor: 26, env: {} },
     /* UDX shim edge states the hyperswarm envelope cannot reach: deferred ack, bounded frames. */
-    { name: 'check-udx-shim', cwd: root, script: 'scripts/check-udx-shim.mts', floor: 5, env: {} },
+    { name: 'check-udx-shim', cwd: root, script: 'scripts/check-udx-shim.mts', floor: 7, env: {} },
     /* Policy-judged gateway UDP association to a remote host-side UDP node; offline LAN fixture. */
     { name: 'check-remote-hyperswarm', cwd: root, script: 'scripts/check-remote-hyperswarm.mts', floor: 31, env: {} },
+    /* Real encrypted guest<->remote native Hyperswarm peer connection, offline committed fixture. */
+    { name: 'check-remote-peer', cwd: root, script: 'scripts/check-remote-peer.mts', floor: 23, env: {} },
     /* QUIC v1 / HTTP/3 in-container loopback reachability; no browser or external UDP. */
     { name: 'check-quic-present', cwd: root, script: 'scripts/check-quic-present.mts', floor: 12, env: {} },
     /* Opt-in TLS 1.2 client subset against a local TLSv1.2-pinned server; default stays TLS 1.3. */

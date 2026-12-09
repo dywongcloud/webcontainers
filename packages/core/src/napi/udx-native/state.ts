@@ -9,6 +9,8 @@
  * that object as the receiver; the shim keeps the same object and uses .call().
  */
 
+import type { Frame } from './frames';
+
 /** The narrow UDP surface NAPI_HOST gives the shim; no other host operation is used. */
 export interface UdpBinding {
     id: number;
@@ -45,10 +47,15 @@ export class Deferred {
     private readonly pending = new Map<ReturnType<typeof setTimeout>, () => void>();
 
     later(fn: () => void): void {
+        this.after(0, fn);
+    }
+
+    /** One-shot guest macrotask with a bounded delay (used to re-elicit ACKs). */
+    after(ms: number, fn: () => void): void {
         const timer: ReturnType<typeof setTimeout> = setTimeout(() => {
             this.pending.delete(timer);
             fn();
-        }, 0);
+        }, ms);
         this.pending.set(timer, fn);
     }
 
@@ -107,6 +114,20 @@ export interface StreamCallbacks {
     reallocMessage: Callback;
 }
 
+export interface PendingWrite {
+    /** Number of DATA packets of this write request still unacked by the peer. */
+    remaining: number;
+    type: number;
+}
+
+export interface QueuedWrite {
+    rid: number;
+    type: number;
+    payload: Uint8Array;
+    /** Bytes of payload already packetized for this write request. */
+    at: number;
+}
+
 export interface StreamState {
     udx: UdxState;
     ctx: unknown;
@@ -120,8 +141,31 @@ export interface StreamState {
     remoteHost: string;
     remotePort: number;
     remoteFamily: number;
+    /** Our next outbound DATA packet sequence (native stream->seq). */
     seq: number;
+    /** Our next expected inbound DATA packet sequence (native stream->ack). */
     ack: number;
+    /** Last inbound header seq observed (native stream->send_wl1). */
+    remoteSeq: number;
+    /** Peer's advertised receive window in bytes (native stream->send_rwnd). */
+    rwnd: number;
+    /** Highest ack the peer has reported for our DATA (native remote_acked). */
+    remoteAcked: number;
+    /** Bytes of our DATA sent but not yet acked; bounded by rwnd. */
+    inflightBytes: number;
+    /** Outbound DATA packet seq -> write request id and payload size. */
+    packets: Map<number, { rid: number; size: number }>;
+    pending: Map<number, PendingWrite>;
+    /** Writes held back by the peer's rwnd, in order. */
+    queued: QueuedWrite[];
+    /** Inbound DATA/END packets received ahead of `ack`, keyed by seq. */
+    outOfOrder: Map<number, Frame>;
+    /** True once any inbound DATA/END packet has been seen (initial ack adoption). */
+    received: boolean;
+    /** True while a pure ACK is a pending Deferred macrotask. */
+    ackScheduled: boolean;
+    /** True while a HEARTBEAT re-elicitation is a pending Deferred macrotask. */
+    heartbeatScheduled: boolean;
     /** True once connect() or change_remote() chose the association explicitly. */
     associated: boolean;
     /** True once _onclose has been scheduled: it fires exactly once. */
