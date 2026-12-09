@@ -40,11 +40,13 @@ const SUITES = [
     /* Host-provided internet simulation: STUN reflexive, IPv6 UDP6, public-bootstrap alias, three native peers, reverse proxy. */
     { name: 'check-public-hyperswarm', cwd: root, script: 'scripts/check-public-hyperswarm.mts', floor: 34, env: {} },
     /* Native-format IPv6 UDX stream between two guest shims over an IPv6 hub. */
-    { name: 'check-ipv6-udx', cwd: root, script: 'scripts/check-ipv6-udx.mts', floor: 27, env: {} },
+    { name: 'check-ipv6-udx', cwd: root, script: 'scripts/check-ipv6-udx.mts', floor: 30, env: {} },
     /* Bounded TURN-like relay allocation/permission/channel + informational ICE candidates. */
-    { name: 'check-gateway-relay', cwd: gateway, script: 'scripts/check-gateway-relay.mts', floor: 59, env: {} },
+    { name: 'check-gateway-relay', cwd: gateway, script: 'scripts/check-gateway-relay.mts', floor: 62, env: {} },
     /* Informational RFC 8445 candidate/pair priority checklist (no timers, sockets or authority). */
     { name: 'check-uplink-ice', cwd: root, script: 'scripts/check-uplink-ice.mts', floor: 37, env: {} },
+    /* The Next 16 webpack/async-lowering runtime guard: ALS across await, timers, font shim, turbopack.rules. */
+    { name: 'check-next-runtime', cwd: root, script: 'scripts/check-next-runtime.mts', floor: 53, env: {} },
     /* QUIC v1 / HTTP/3 in-container loopback reachability; no browser or external UDP. */
     { name: 'check-quic-present', cwd: root, script: 'scripts/check-quic-present.mts', floor: 12, env: {} },
     /* Opt-in TLS 1.2 client subset against a local TLSv1.2-pinned server; default stays TLS 1.3. */

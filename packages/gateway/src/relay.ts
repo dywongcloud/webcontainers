@@ -217,7 +217,7 @@ export class RelayStream implements Stream {
 	start(): void {
 		const deps = this.session.udpRelayDeps();
 		const endpoint = this.parent.relayEndpoint();
-		if (endpoint === null || !this.parent.setRelaySink(this.sink)) {
+		if (endpoint === null || !this.parent.setRelaySink(this.sink, () => this.destroy(P.Reason.Voluntary))) {
 			return this.fail(P.Reason.Policy, 'the parent udp association is not open in this session');
 		}
 		const channel = deps.mintChannel();
@@ -381,6 +381,12 @@ export class RelayStream implements Stream {
 		const identity: Identity = { address, port: rinfo.port, family };
 		if (rinfo.address.length > 253 || !this.judged(identity)) {
 			this.drop('a source the policy did not judge', rinfo);
+			return true;
+		}
+		/* A zero-length datagram cannot be charged to the byte window: refuse it before
+		   the judged permission is granted, so the queue cannot grow without a byte bound. */
+		if (bytes.length === 0) {
+			this.drop('an empty relay datagram', rinfo);
 			return true;
 		}
 		let permission = this.permissions.bySource(address, rinfo.port);

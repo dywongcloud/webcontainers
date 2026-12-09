@@ -1765,6 +1765,107 @@ a raw frame client for the cap-eviction path; the >8-channel `GatewayClient` chu
 case is now witnessed with 11 distinct channels and zero closes. W11-W27 historical ceilings
 survive verbatim.
 
+## W29: fan-out audit fixes, tighter witnesses and the still-held work queue
+
+The user's /gm task was to complete any remaining open things by fanning out gm subagents and fix
+issues found along the way. `wf_e3466e83-b7c` ran eight orient dossiers, 24 three-lens adversarial
+refuters and a completeness critic (33 agents, 680 tool uses, 0 errors). Its completeness verdict
+was PARTIAL / FAIL-CLOSED: the critic's prompt was capped at 60000 characters, so it judged only
+two of the eight dossiers; the shipped fixes below come from the individual dossiers and their
+lens-by-lens confirmations, not from the critic's narrow `fixList`. A direct `gm.task_spawn` of
+Claude agents failed with `Invalid API key · Fix external API key`; the workflow-subagent route was
+the working retry after `gm.health`. The fan-out was READ-ONLY: all edits, checks and the publish
+were made on the main thread.
+
+Nine confirmed defects are closed on this tree. (1) `encodeRelayFrom`/`decodeRelayFrom` now refuse
+an empty datagram, and `RelayStream.onDatagram` drops one before any permission or window charge;
+the generated core protocol copy is current. (2) `ice.ts` delegates candidate priority to the
+generated codec's RFC 8445 recomputation, so a fabricated priority cannot order the informational
+checklist. (3) Closing the parent UDP association tears down its one child relay allocation with
+CLOSE(Voluntary). (4) `sendPacket` no longer lets 32 disjoint SACK ranges stall outbound DATA:
+data-carrying packets cap their piggybacked ranges at 31, while a pure SACK-only ACK keeps 50.
+(5) Destroying a relaying stream emits no DESTROY and does not bump `seq`. (6) Closing a relay
+destination closes its relaying streams locally, with exactly one destination DESTROY. (7) The
+`CREDIT: client CREDIT is accepted` check is replaced by an awaited positive witness that a
+subsequent RELAY_SEND is delivered. (8) `check-next-runtime.mts` (53 checks) is now a gate suite.
+(9) The dependency-free CI ledger check now requires the W28 witness counts to equal the gate
+floors and every ledger row to name an existing file; stale `docs/PENDING_VALIDATION.md:39` counts,
+`docs/workflows.md` "below" pointers and two stale inbound-Upgrade citations were corrected.
+
+Verbatim witness lines: `check-gateway-relay.mts` 62/62 (`CHECKS 62 / 62 passed`,
+`VERDICT RELAY_WITNESS_GREEN`, `codec: RELAY_FROM refuses an empty datagram on both encode and
+decode`, `RELAY_FROM: an empty inbound datagram grants no permission and consumes no window`,
+`CREDIT: client CREDIT is applied and a subsequent RELAY_SEND is delivered`, `parent close: its
+child allocation is torn down with CLOSE(Voluntary)`); `check-ipv6-udx.mts` 30/30
+(`outbound SACK-only ACK carries >=32 pairs with data_offset 0 -- pairs=32 frames=1`,
+`a DATA write during 40 disjoint gaps emits DATA with <=31 piggybacked SACK pairs -- data=1
+sacks=31 received=1`, `destroying a relaying stream emits no DESTROY frame and closes locally`,
+`closing a relay destination closes its relaying stream with no extra DESTROY`);
+`check-uplink-ice.mts` 37/37 (`gather accepts only the codec-recomputed RFC 8445 priority`);
+`check-next-runtime.mts` 53/53 (`ALL CHECKS PASSED`); `check-ledger-shape.mjs`
+`ledger present; 299 rows exist; floors check-gateway-relay.mts=62,check-ipv6-udx.mts=30,check-uplink-ice.mts=37`.
+Gate: 39 suites, floors 62/37/30/53.
+
+Complete stdout of `node scripts/check-uplink-gate.mjs` on the implementation tree:
+
+```
+PASS uplink-protocol exit=0
+PASS ca-roots exit=0
+PASS aead-wasm exit=0
+PASS quic-guest exit=0
+PASS napi-guest exit=0
+PASS check-gateway exit=0 pass=202 (floor 202) fail=0 held=0
+PASS check-wire exit=0 pass=60 (floor 60) fail=0 held=0
+PASS check-inbound exit=0 pass=32 (floor 32) fail=0 held=0
+PASS check-gateway-fetch exit=0 pass=28 (floor 28) fail=0 held=0
+PASS check-gateway-fixes exit=0 pass=34 (floor 34) fail=0 held=0
+PASS check-gateway-lookup-disjoint exit=0 pass=8 (floor 8) fail=0 held=0
+PASS check-web3 exit=0 pass=33 (floor 33) fail=0 held=0
+PASS check-hyperswarm exit=0 pass=26 (floor 26) fail=0 held=0
+PASS check-udx-shim exit=0 pass=7 (floor 7) fail=0 held=0
+PASS check-remote-hyperswarm exit=0 pass=31 (floor 31) fail=0 held=0
+PASS check-remote-peer exit=0 pass=23 (floor 23) fail=0 held=0
+PASS check-public-hyperswarm exit=0 pass=34 (floor 34) fail=0 held=0
+PASS check-ipv6-udx exit=0 pass=30 (floor 30) fail=0 held=0
+PASS check-gateway-relay exit=0 pass=62 (floor 62) fail=0 held=0
+PASS check-uplink-ice exit=0 pass=37 (floor 37) fail=0 held=0
+PASS check-next-runtime exit=0 pass=53 (floor 53) fail=0 held=0
+PASS check-quic-present exit=0 pass=12 (floor 12) fail=0 held=0
+PASS check-tls12-handshake exit=0 pass=20 (floor 20) fail=0 held=0
+PASS check-gateway-fetch-stream exit=0 pass=37 (floor 37) fail=0 held=0
+PASS check-uplink-fetch exit=0 pass=21 (floor 21) fail=0 held=0
+PASS check-http-wire-route exit=0 pass=15 (floor 15) fail=0 held=0
+PASS check-uplink exit=0 pass=16 (floor 16) fail=0 held=0
+PASS check-uplink-guest exit=0 pass=18 (floor 18) fail=0 held=0
+PASS check-uplink-inbound exit=0 pass=49 (floor 49) fail=0 held=0
+PASS check-uplink-fixes exit=0 pass=17 (floor 17) fail=0 held=0
+PASS check-virtual-nic exit=0 pass=29 (floor 29) fail=0 held=0
+PASS check-cluster-namespace exit=0 pass=15 (floor 15) fail=0 held=0
+PASS check-aead-wasm exit=0 pass=24 (floor 24) fail=0 held=0
+PASS check-container-bridge exit=0 pass=7 (floor 7) fail=0 held=0
+PASS check-gateway-fetch-bounds exit=0 pass=6 (floor 6) fail=0 held=0
+PASS check-uplink-tls exit=0 pass=9 (floor 9) fail=0 held=0
+PASS check-tls-throughput exit=0 pass=15 (floor 15) fail=0 held=0
+PASS check-tls-bridge-bound exit=0 pass=2 (floor 2) fail=0 held=0
+PASS check-tls-fallback exit=0 pass=3 (floor 3) fail=0 held=0
+uplink gate: 39 suites, 0 failed, 0 held
+all uplink checks ran and passed
+```
+
+Claim ceilings: these are offline regression fixes and a stronger gate, NOT a live third-party
+mainnet peer connection, real NAT traversal, an RFC 5766 TURN server, a full ICE agent, a
+blind-relay end-to-end session, an IPv6 Noise/dht-rpc connection or the >=95 percent corpus gate.
+The `cpEncode` cycle guard stays HELD: host `serialization:'advanced'` preserves circular
+references, so throwing a DataCloneError would break host parity; a real fix needs reference
+identity on both encode and decode. The five `ccn-*`/`csig-*` PRD rows stay untouched and held on
+external admin/wall-clock/owner-approval blockers. `owc-next-dev-build` stays open: its remaining
+items are real-browser stock-config `next build` static generation, Fast Refresh `/_next/hmr`, the
+dev `Date.now()` prerender error, the dev overlay font 403, the harness second-request
+`socket hang up`, unhandledRejection ALS frame, `cpEncode` residuals and the engine-level ALS gap;
+native Turbopack `createProject` is not implementable as a JS shim. The clone's `.gm` spool churn
+and the open `owc-container-npm-fetch-flake` unknown are gm-daemon bookkeeping, not published
+work; the primary ledger has zero open unknowns. W11-W28 historical ceilings survive verbatim.
+
 ## Not witnessed here
 
 A 4 MiB TLS round trip in real Chrome (fails on both trees, W12), a hidden or throttled browser tab, two concurrent browser tabs sharing one gateway, a

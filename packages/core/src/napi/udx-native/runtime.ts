@@ -72,6 +72,9 @@ const MAX_ACK_SCAN = 4096;
 const MAX_HEARTBEATS = 8;
 /** Bound on the relay_to chain walked when refusing cycles (native uses a cirbuf). */
 const MAX_RELAY_CHAIN = 64;
+/* A DATA/END/MSG packet carries its SACK extension in the u8 data_offset (255 bytes),
+   so at most 31 pairs fit; a pure SACK-only ACK uses data_offset = 0 and may carry 50. */
+const MAX_DATA_SACK_PAIRS = 31;
 /** Opaque scratch space for lib/stream.js's write request allocator, NOT the wire header size. */
 const WRITE_HANDLE_SIZE = 32;
 
@@ -275,7 +278,11 @@ export function createFunctions(host: NapiHost): Record<string, BindingFunction>
             const type = (size > 0 ? TYPE_DATA : 0) | (last ? write.type & TYPE_END : 0);
             const seq = stream.seq;
             const chunk = write.payload.subarray(write.at, write.at + size);
-            if (!sendPacket(stream, seq, type, chunk, sackRanges(stream))) break;
+            const sacks = sackRanges(stream);
+            const carriesData = chunk.byteLength > 0 || (type & (TYPE_DATA | TYPE_END | TYPE_MSG)) !== 0;
+            /* Never let the SACK extension bound fail a DATA write: send a separate
+               50-pair SACK-only ACK via sendAck, and cap the piggybacked pairs here. */
+            if (!sendPacket(stream, seq, type, chunk, carriesData ? sacks.slice(0, MAX_DATA_SACK_PAIRS) : sacks)) break;
             stream.seq = (stream.seq + 1) >>> 0;
             stream.packets.set(seq, { rid: write.rid, size });
             stream.inflightBytes += size;
@@ -304,7 +311,12 @@ export function createFunctions(host: NapiHost): Record<string, BindingFunction>
            every stream in destination->relaying_streams before destroying them. */
         stream.relayTo = null;
         for (const other of stream.udx.streamsById.values()) {
-            if (other.relayTo === stream) other.relayTo = null;
+            /* Native close_stream_internal destroys every stream in the destination's
+               relaying_streams; those relayed streams emit no DESTROY of their own. */
+            if (other.relayTo === stream) {
+                other.relayTo = null;
+                closeStream(other, 0);
+            }
         }
         /* native clear_outgoing_packets() cancels outstanding writes; do the same
            so lib/stream.js frees its write requests and flush() settles. */
@@ -820,9 +832,10 @@ export function createFunctions(host: NapiHost): Record<string, BindingFunction>
         udx_napi_stream_destroy(streamHandle) {
             const stream = streamState(streamHandle);
             if (stream === null) return 0;
-            if (!stream.closed) {
+            if (!stream.closed && stream.relayTo === null) {
                 /* native udx_stream_destroy writes the header with the current
-                   seq, then increments it; DESTROY consumes a seq but no DATA. */
+                   seq, then increments it; DESTROY consumes a seq but no DATA.
+                   A relayed stream is closed locally with NO DESTROY and NO seq bump. */
                 const seq = stream.seq;
                 sendPacket(stream, seq, TYPE_CLOSE, new Uint8Array(0));
                 stream.seq = (stream.seq + 1) >>> 0;

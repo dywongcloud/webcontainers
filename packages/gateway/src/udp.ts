@@ -188,6 +188,7 @@ export class UdpStream implements Stream {
 	private opened: P.UdpOpened | null = null;
 	/** At most one relay child: its sink is invoked by the SAME 'message' listener, never a second one. */
 	private relaySink: ((bytes: Uint8Array, rinfo: RemoteInfo) => boolean) | null = null;
+	private relayTeardown: (() => void) | null = null;
 	/** A bind in flight is settled by destroy(), so start() never waits on a socket that is gone. */
 	private bindCleanup: (() => void) | null = null;
 	private bindDone: (() => void) | null = null;
@@ -354,14 +355,18 @@ export class UdpStream implements Stream {
 	}
 
 	/** Exactly one relay child may claim the ONE 'message' listener; cleared on either destroy. */
-	setRelaySink(sink: (bytes: Uint8Array, rinfo: RemoteInfo) => boolean): boolean {
+	setRelaySink(sink: (bytes: Uint8Array, rinfo: RemoteInfo) => boolean, teardown?: () => void): boolean {
 		if (this.state !== 'open' || this.socket === null || this.relaySink !== null) return false;
 		this.relaySink = sink;
+		this.relayTeardown = teardown ?? null;
 		return true;
 	}
 
 	clearRelaySink(sink: (bytes: Uint8Array, rinfo: RemoteInfo) => boolean): void {
-		if (this.relaySink === sink) this.relaySink = null;
+		if (this.relaySink === sink) {
+			this.relaySink = null;
+			this.relayTeardown = null;
+		}
 	}
 
 	/** The child sends through THIS socket: no second bind, no second 'message' listener. */
@@ -461,7 +466,12 @@ export class UdpStream implements Stream {
 		this.queued = 0;
 		this.unflushed = 0;
 		this.opened = null;
+		/* Closing the parent association tears down its single child allocation before
+		   the socket (and therefore every inbound datagram / onFrame checkExpiry) goes away. */
+		const teardown = this.relayTeardown;
 		this.relaySink = null;
+		this.relayTeardown = null;
+		teardown?.();
 		this.release();
 		const socket = this.socket;
 		this.socket = null;

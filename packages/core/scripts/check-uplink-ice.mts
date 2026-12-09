@@ -40,12 +40,13 @@ const enc = (value: unknown): Uint8Array => new TextEncoder().encode(JSON.string
 function bank(n: number): Record<string, unknown>[] {
     const out: Record<string, unknown>[] = [];
     for (let i = 0; i < n; i++) {
+        const component = (i % 256) + 1;
         out.push({
             type: 'host', address: `10.0.${Math.floor(i / 250) + 1}.${(i % 250) + 1}`,
             port: 30000 + i, family: 4,
-            priority: Ice.candidatePriority(126, 65535, 1) - i,
+            priority: CoreProtocol.candidatePriorityFor('host', component),
             foundation: GatewayProtocol.candidateFoundation('host', 'udp', `bank-${String(i)}`),
-            component: 1,
+            component,
         });
     }
     return out;
@@ -176,10 +177,13 @@ async function main(): Promise<void> {
         && Ice.gather([candidate({ port: 1 }), candidate({ port: 65535 })]).length === 2);
     check('gather refuses component outside 1..256',
         [0, -1, 257, 1.5, '1', NaN, Infinity].every((component) => refuses({ component }))
-        && Ice.gather([candidate({ component: 256 })]).length === 1);
-    check('gather refuses priority outside 1..2^32-1 or not an integer',
-        [0, -1, 0x100000000, 1.5, '2130706431', NaN, Infinity, null].every((priority) => refuses({ priority }))
-        && Ice.gather([candidate({ priority: 1 }), candidate({ priority: 0xffffffff })]).length === 2);
+        && Ice.gather([candidate({ component: 256, priority: CoreProtocol.candidatePriorityFor('host', 256) })]).length === 1);
+    check('gather accepts only the codec-recomputed RFC 8445 priority',
+        [0, -1, 0x100000000, 1.5, '2130706431', NaN, Infinity, null, 1, 0xffffffff, 7, HOST_PRIORITY - 1]
+            .every((priority) => refuses({ priority }) && GatewayProtocol.decodeUdpCandidate(enc(candidate({ priority }))) === null)
+        && Ice.gather([candidate({ priority: CoreProtocol.candidatePriorityFor('host', 1) })]).length === 1
+        && Ice.gather([candidate({ type: 'relay', priority: CoreProtocol.candidatePriorityFor('relay', 1) })]).length === 1
+        && Ice.gather([candidate({ component: 2, priority: CoreProtocol.candidatePriorityFor('host', 2) })]).length === 1);
     check('gather refuses bad foundation, address, missing key, unknown key and non-objects',
         refuses({ foundation: '' }) && refuses({ foundation: 'bad!' }) && refuses({ foundation: 'A'.repeat(33) })
         && refuses({ foundation: 42 }) && refuses({ address: '' }) && refuses({ address: 'a'.repeat(254) })

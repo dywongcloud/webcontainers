@@ -17,7 +17,7 @@
  * frames. Ceilings: dht-rpc's peer encoding remains IPv4-only; this is NOT an IPv6 dht-rpc or
  * Noise/Hyperswarm connection, and no public-internet or real-Chrome witness.
  *
- * Offline floor: 27 CHECK PASS lines on success.
+ * Offline floor: 30 CHECK PASS lines on success.
  */
 import { Buffer } from 'node:buffer';
 import { fileURLToPath } from 'node:url';
@@ -525,6 +525,47 @@ const biggest = Math.max(0, ...sacked.map((x) => x.f.sacks.length));
 check('outbound SACK-only ACK carries >=32 pairs with data_offset 0', biggest >= 32 && biggest <= 50 &&
     sacked.some((x) => x.d.bytes[3] === 0 && x.f.sacks.length === biggest),
     `pairs=${biggest} frames=${sacked.length} datagrams=${hub.datagrams.length - ackAt} bEvents=${sacks.b.events.join(',')} bChunks=${sacks.b.chunks.length}`);
+
+/* A DATA write while 40 disjoint gaps are held must NOT be stalled by the u8
+   data_offset SACK bound: the piggybacked ranges are capped at 31 pairs. */
+const gapWrite = Buffer.from('gap-write');
+const wideGapAt = hub.datagrams.length;
+B.api.udx_napi_stream_write(sacks.b.handle, new Uint8Array(32), 41, gapWrite);
+await sleep(80);
+const wideGapFrames = framesOf(hub.datagrams.slice(wideGapAt));
+const gapData = wideGapFrames.filter((x) => x.d.from === B.address
+    && (x.f.type & (TYPE_DATA | TYPE_END)) !== 0);
+check('a DATA write during 40 disjoint gaps emits DATA with <=31 piggybacked SACK pairs',
+    gapData.length >= 1 && gapData.every((x) => x.f.sacks.length <= 31 && x.d.bytes[3] <= 255)
+    && gapData.some((x) => x.f.sacks.length === 31)
+    && sacks.a.chunks.some((c) => c.equals(gapWrite)),
+    `data=${gapData.length} sacks=${Math.max(0, ...gapData.map((x) => x.f.sacks.length))} received=${sacks.a.chunks.length}`);
+
+/* Native relay close parity: a relayed stream emits no DESTROY, and closing the
+   destination destroys every stream in relaying_streams without a DESTROY storm. */
+const relayer = makeStream(A, 909, 1010, B);
+const destination = makeStream(A, 1010, 909, B);
+A.api.udx_napi_stream_relay_to(relayer.handle, destination.handle);
+const relayerDestroyAt = hub.datagrams.length;
+A.api.udx_napi_stream_destroy(relayer.handle);
+await sleep(30);
+const relayerFrames = framesOf(hub.datagrams.slice(relayerDestroyAt));
+check('destroying a relaying stream emits no DESTROY frame and closes locally',
+    relayer.events.includes('onclose 0')
+    && !relayerFrames.some((x) => (x.f.type & TYPE_CLOSE) !== 0),
+    `events=${relayer.events.join(',')} frames=${relayerFrames.length}`);
+
+const relayer2 = makeStream(A, 1111, 1212, B);
+const destination2 = makeStream(A, 1212, 1111, B);
+A.api.udx_napi_stream_relay_to(relayer2.handle, destination2.handle);
+const closeAt = hub.datagrams.length;
+A.api.udx_napi_stream_destroy(destination2.handle);
+await sleep(30);
+const closeFrames = framesOf(hub.datagrams.slice(closeAt));
+check('closing a relay destination closes its relaying stream with no extra DESTROY',
+    relayer2.events.includes('onclose 0') && destination2.events.includes('onclose 0')
+    && closeFrames.filter((x) => (x.f.type & TYPE_CLOSE) !== 0).length === 1,
+    `relayer=${relayer2.events.join(',')} closeFrames=${closeFrames.length}`);
 
 A.api.udx_napi_socket_close(A.socket);
 B.api.udx_napi_socket_close(B.socket);

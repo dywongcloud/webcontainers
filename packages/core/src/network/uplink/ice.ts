@@ -103,8 +103,12 @@ function readCandidate(value: unknown): UdpCandidate | null {
         const component = integer(raw.component, 1, 256);
         const priority = integer(raw.priority, 1, PRIORITY_MAX);
         const foundation = typeof raw.foundation === 'string' && FOUNDATION_TEXT.test(raw.foundation) ? raw.foundation : null;
+        /* The generated UDP_CANDIDATE codec is the single source of truth: it recomputes
+           the RFC 8445 priority from type preference and component. A fabricated priority
+           must not order this informational checklist. */
         if (address === null || port === null || family === null || component === null
-            || priority === null || foundation === null) return null;
+            || priority === null || foundation === null
+            || priority !== P.candidatePriorityFor(type as UdpCandidateType, component)) return null;
         const out: UdpCandidate = {
             type: type as UdpCandidateType, address, port, family, priority, foundation, component,
         };

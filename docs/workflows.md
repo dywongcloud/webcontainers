@@ -209,9 +209,10 @@ the narrowest publishable claim is the bounded offline primitives above. Its six
 this tree: the cumulative `GatewayClient` channel cap is now `MAX_RELAY_CHANNELS=64` with the gateway's
 live-eviction/monotone-mint semantics documented (`client.ts:1063-1071`); the ICE pair foundation is a
 bounded FNV hash with a 32-char regression check and the gather/priority wording is scoped; the shipped
-outbound SACK-only ACK bound now admits 32..50 pairs, witnessed below; `forwardRelay` advances `seq` with
+outbound SACK-only ACK bound now admits 32..50 pairs, witnessed in `docs/VALIDATION_WITNESSES.md` W28; `forwardRelay` advances `seq` with
 `seqCompare` and closes on `TYPE_CLOSE`, matching the narrowed libudx parity comment; the shipping
-placeholders and floors are filled; and the unwitnessed modalities are recorded as held ceilings below.
+placeholders and floors are filled; and the unwitnessed modalities are recorded as held ceilings in `docs/VALIDATION_WITNESSES.md` W28
+and `docs/known-limitations.md` W28.
 
 ## Claim ceiling
 
@@ -227,3 +228,18 @@ result; the main thread owns all builds, checks and browser witnesses. A complet
 `>=95%` corpus finish line remain open (`docs/external-databases.md#not-there-yet`,
 `docs/compatibility.md:28`, `docs/reference/compatibility-notes.md:2039-2043`); none is closed by
 adding a workflow.
+
+## W29 run record
+
+`wf_e3466e83-b7c` fanned out 33 agents: eight read-only orient dossiers (PRD queue, Next runtime,
+relay wire, shim/IPv6, docs/gate, live hygiene, held ceilings, work markers), three adversarial
+refuters per dossier (repro/correctness/scope) and a completeness critic. Usage: 680 tool uses,
+0 agent errors, 2,404,401 subagent tokens, 879,537 ms. The critic's 60000-character prompt cap
+left it with only two of the eight dossiers, so its `status: PARTIAL / FAIL-CLOSED` is a documented
+cap, not a full-coverage verdict; its three ranked fixes (gate `check-next-runtime.mts`, repair
+stale inbound-Upgrade anchors, bounded `cpEncode` cycle guard) were judged individually. The first
+two shipped; the third is HELD because host advanced serialization preserves cycles, so a throwing
+guard would break parity. `gm.task_spawn({lang:'agent'})` returned `Invalid API key · Fix external
+API key`; `gm.health` plus the workflow-subagent route was the working retry. Nine confirmed
+defects were fixed with narrow shipped regression checks, a 39-suite gate and a stronger
+dependency-free CI ledger check. The 33-agent audit was READ-ONLY; no fan-out lane committed.

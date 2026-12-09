@@ -717,7 +717,8 @@ export function decodeRelaySend(payload: Uint8Array, maxFrame = 65536): { channe
 /** RELAY_FROM payload: u16 channel | u16 peer port | u8 address length | ASCII address | datagram. */
 export function encodeRelayFrom(channel: number, address: string, port: number, bytes: Uint8Array, maxFrame = 65536): Uint8Array | null {
 	if (relayChannel(channel) === null || !Number.isInteger(port) || port < 1 || port > 65535
-		|| !Number.isInteger(maxFrame) || !ASCII_TEXT.test(address) || address.length < 1 || address.length > 253) return null;
+		|| !Number.isInteger(maxFrame) || !ASCII_TEXT.test(address) || address.length < 1 || address.length > 253
+		|| bytes.length < 1) return null;
 	const name = encoder.encode(address);
 	if (name.length > 253 || 5 + name.length + bytes.length > maxFrame) return null;
 	const out = new Uint8Array(5 + name.length + bytes.length);
@@ -737,7 +738,7 @@ export function decodeRelayFrom(payload: Uint8Array, maxFrame = 65536): RelayFro
 	const port = view.getUint16(2, true);
 	const length = payload[4];
 	if (relayChannel(channel) === null || port < 1 || port > 65535
-		|| length < 1 || length > 253 || 5 + length > payload.length) return null;
+		|| length < 1 || length > 253 || 5 + length >= payload.length) return null;
 	const name = payload.subarray(5, 5 + length);
 	for (const byte of name) if (byte < 0x20 || byte > 0x7e) return null;
 	return { channel, port, address: decoder.decode(name), bytes: payload.subarray(5 + length) };

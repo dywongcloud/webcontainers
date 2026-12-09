@@ -163,6 +163,11 @@ function codecChecks(): void {
         && P.decodeRelayFrom(from, MAX_FRAME)?.channel === 0x4000
         && Buffer.from(P.decodeRelayFrom(from, MAX_FRAME)!.bytes).equals(Buffer.from('ping')));
     const broken = (payload: Uint8Array) => P.decodeRelayFrom(payload, MAX_FRAME) === null;
+    check('codec: RELAY_FROM refuses an empty datagram on both encode and decode',
+        P.encodeRelayFrom(0x4000, '127.0.0.1', 34567, new Uint8Array(0), MAX_FRAME) === null
+        && P.decodeRelayFrom(new Uint8Array([...from.slice(0, 5 + '127.0.0.1'.length)]), MAX_FRAME) === null
+        && C.encodeRelayFrom(0x4000, '127.0.0.1', 34567, new Uint8Array(0), MAX_FRAME) === null
+        && C.decodeRelayFrom(new Uint8Array([...from.slice(0, 5 + '127.0.0.1'.length)]), MAX_FRAME) === null);
     check('codec: RELAY_FROM rejects addrLen 0, >253, non-ASCII, truncation and bad channel',
         broken(new Uint8Array([...from.slice(0, 4), 0, ...from.slice(5)]))
         && broken(new Uint8Array([...from.slice(0, 4), 254, ...from.slice(5)]))
@@ -281,7 +286,11 @@ async function main(): Promise<void> {
     check('CREDIT: RELAY_SEND bytes are credited back through the gateway window',
         raw.of(4, P.Type.Credit).some((f) => P.decodeCredit(f.payload) === 'to-peer'.length));
     raw.send(P.Type.Credit, 4, P.encodeCredit('grant-me'.length + 'to-peer'.length));
-    check('CREDIT: client CREDIT is accepted on a relay stream', raw.of(4, P.Type.Close).length === 0);
+    raw.send(P.Type.RelaySend, 4, P.encodeRelaySend(peerChannel, new TextEncoder().encode('grant-me'), MAX_FRAME) as Uint8Array);
+    await until(() => peer2.received.length > 1, 6000);
+    check('CREDIT: client CREDIT is applied and a subsequent RELAY_SEND is delivered',
+        peer2.received.length > 1 && peer2.received[1].bytes.equals(Buffer.from('grant-me'))
+        && raw.of(4, P.Type.Close).length === 0 && raw.fail(4) === undefined);
 
     // ---- RELAY_REFRESH re-judges and NEVER extends past the absolute allocation expiry
     const before = events.filter((e) => e.event === 'relay-refresh').length;
@@ -301,9 +310,9 @@ async function main(): Promise<void> {
         events.some((e) => e.event === 'relay-refresh' && e.lifetimeMs === 60000 && e.permissions === 0)
         && P.decodeRelayRefreshed(raw.of(4, P.Type.RelayRefreshed)[1].payload)?.expiresAtMs === opened?.expiresAtMs);
     await peerSend(peer2, new TextEncoder().encode('regrant'), udpOpened.port);
-    await until(() => raw.of(4, P.Type.RelayFrom).length > 2);
+    await until(() => raw.of(4, P.Type.RelayFrom).length > 3);
     check('permission expiry: a fresh judged datagram mints a NEW monotone channel',
-        P.decodeRelayFrom(raw.of(4, P.Type.RelayFrom)[2].payload, MAX_FRAME)!.channel > peerChannel);
+        P.decodeRelayFrom(raw.of(4, P.Type.RelayFrom)[3].payload, MAX_FRAME)!.channel > peerChannel);
     clock = 1_600_001;
     raw.send(P.Type.RelayRefresh, 4, P.encodeRelayRefresh(60000) as Uint8Array);
     await until(() => raw.of(4, P.Type.Close).length > 0);
@@ -311,10 +320,10 @@ async function main(): Promise<void> {
         P.decodeReason(raw.of(4, P.Type.Close)[0].payload).reason === P.Reason.Timeout
         && raw.of(4, P.Type.RelayRefreshed).length === 2);
     await peerSend(target, new TextEncoder().encode('parent-alive'), udpOpened.port);
-    await until(() => raw.of(2, P.Type.UdpFrom).length > 0);
+    await until(() => raw.of(2, P.Type.UdpFrom).some((f) => P.decodeUdpFrom(f.payload, MAX_FRAME)?.port === target.port));
     check('allocation expiry: parent association still open and the relay sink is cleared',
         raw.of(2, P.Type.Close).length === 0
-        && P.decodeUdpFrom(raw.of(2, P.Type.UdpFrom)[0].payload)?.port === target.port);
+        && raw.of(2, P.Type.UdpFrom).some((f) => P.decodeUdpFrom(f.payload, MAX_FRAME)?.port === target.port));
 
     // ---- permission cap eviction on a second parent/allocation (nine distinct judged sources)
     raw.send(P.Type.UdpOpen, 6, P.encodeUdpOpen('127.0.0.1', capPeers[0].port, 4));
@@ -323,6 +332,13 @@ async function main(): Promise<void> {
     raw.send(P.Type.RelayOpen, 8, P.encodeRelayOpen(6, 600000) as Uint8Array);
     await until(() => raw.of(8, P.Type.RelayOpened).length > 0);
     const openedB = P.decodeRelayOpened(raw.of(8, P.Type.RelayOpened)[0].payload);
+    const emptyBefore = events.filter((e) => e.event === 'relay-permission' && e.stream === 8).length;
+    await peerSend(capPeers[0], new Uint8Array(0), portB);
+    await until(() => raw.of(8, P.Type.RelayFrom).length > 0, 120);
+    check('RELAY_FROM: an empty inbound datagram grants no permission and consumes no window',
+        raw.of(8, P.Type.RelayFrom).length === 0
+        && events.filter((e) => e.event === 'relay-permission' && e.stream === 8).length === emptyBefore
+        && raw.of(8, P.Type.Close).length === 0);
     for (const peer of capPeers) await peerSend(peer, new TextEncoder().encode('cap'), portB);
     await until(() => raw.of(8, P.Type.RelayFrom).length >= 9, 8000);
     const capChannels = raw.of(8, P.Type.RelayFrom).map((f) => P.decodeRelayFrom(f.payload, MAX_FRAME)!.channel);
@@ -365,6 +381,18 @@ async function main(): Promise<void> {
         P.decodeReason(raw.fail(20)!.payload).reason === P.Reason.Policy
         && raw.of(20, P.Type.RelayOpened).length === 0);
     raw.send(P.Type.Close, 18, P.encodeReason(P.Reason.Voluntary));
+
+    // ---- closing the parent association tears down its single child allocation
+    raw.send(P.Type.UdpOpen, 22, P.encodeUdpOpen('127.0.0.1', capPeers[4].port, 4));
+    await until(() => raw.of(22, P.Type.UdpOpened).length > 0);
+    raw.send(P.Type.RelayOpen, 24, P.encodeRelayOpen(22, 600000) as Uint8Array);
+    await until(() => raw.of(24, P.Type.RelayOpened).length > 0);
+    raw.send(P.Type.Close, 22, P.encodeReason(P.Reason.Voluntary));
+    await until(() => raw.of(24, P.Type.Close).length > 0, 6000);
+    check('parent close: its child allocation is torn down with CLOSE(Voluntary)',
+        raw.of(24, P.Type.Close).length > 0
+        && P.decodeReason(raw.of(24, P.Type.Close)[0].payload).reason === P.Reason.Voluntary
+        && events.some((e) => e.event === 'relay-open' && e.stream === 24));
 
     // ---- GatewayClient.relay over a raw ws WebSocket
     const clientHandlers = {
