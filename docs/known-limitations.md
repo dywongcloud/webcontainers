@@ -31,6 +31,16 @@ has no congestion control, retransmission, IPv6 or name resolution (IP literals 
 See `docs/VALIDATION_WITNESSES.md` W22 for the 26-check in-container witness, the 5-check
 edge-state suite and the full ceilings.
 
+## W26: one live public-internet test
+
+A bounded live run against public STUN, public DNS and the real HyperDHT bootstrap literal
+witnessed a guest dht-rpc PING reply, a default-bootstrap `new Hyperswarm()` announce/flush with
+three public bootstrap nodes, and a public reflexive endpoint. It also found and fixed the named
+STUN server's source check. It does NOT establish an encrypted `connection` to a third-party
+mainnet Hyperswarm peer, holepunching/NAT traversal, TURN/ICE, blind relay or IPv6 UDX streams;
+public network conditions are outside this repo's control. See `docs/VALIDATION_WITNESSES.md` W26
+for the verbatim run and ceilings.
+
 ## W25: host-provided internet simulation, and the held public dimensions
 
 W25 adds operator-supplied STUN reflexive discovery (`GatewayOptions.stun`, RFC 5389

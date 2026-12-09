@@ -185,7 +185,19 @@ named TURN, holepunching and blind relay as held with exact causes. The main thr
 the gateway STUN discovery, IPv6 bind, association cap and the 31-check offline witness.
 Final three-refuter + judge panel: final three-refuter + judge panel `wf_198f1317-ec2` KILLED the frozen first revision (3/3 REFUTED, `survives=false`) with must-fixes on the STUN IPv6 XOR mask, message-type/source checks and teardown, the reverse-proxy witness, vacuous checks, and unfilled gate/panel evidence; all are closed on this tree with two byte-level IPv6 STUN regressions, a real HTTP/WS forwarding proxy and the verbatim gate fence..
 
+## W26 live-test record
+
+The user asked to test W25 over the public internet. One bounded host-side run used a public
+RFC 5389 STUN server, public DNS for the HyperDHT bootstrap name, and a real dht-rpc PING to the
+public bootstrap literal from inside the guest. `PUBLIC_PING=OK`, `PING_FROM_MATCH=true`,
+`PUBLIC_NODES=3`, `PUBLIC_SWARM_FLUSH=OK`, `LIVE_STUN_REFLEXIVE_PUBLIC=true` and
+`LIVE_TOKEN_FREE=true` are the observed lines; the first run exposed the named-STUN source check
+(`LIVE_STUN_REFLEXIVE_PUBLIC=false`), fixed with gateway-side resolution of the STUN host plus an
+offline regression in `check-public-hyperswarm.mts` (floor 34). No agent-swarm workflow was
+launched for this verification task; the W25 orient/panel records above are unchanged.
+
 ## Claim ceiling
+
 
 
 

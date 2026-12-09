@@ -11,7 +11,7 @@
  * association; the gateway's narrow allow rule names the one non-local LAN literal of this host.
  * No public DHT, public DNS, browser, OWC_LIVE, /tmp npm deps or secrets.
  *
- * Gate floor: 33 CHECK PASS lines on success (register 33 in check-uplink-gate.mjs).
+ * Gate floor: 34 CHECK PASS lines on success (register 34 in check-uplink-gate.mjs).
  */
 import dgram from 'node:dgram';
 import { once } from 'node:events';
@@ -157,9 +157,9 @@ const events: Array<Record<string, unknown>> = [];
 const gateway = createGateway({
     policy: {
         allow: [lan + ':*', 'host.docker.internal:*', 'public-bootstrap.test:*', '::1:*'],
-        aliases: { 'host.docker.internal': '127.0.0.1', 'public-bootstrap.test': lan }
+        aliases: { 'host.docker.internal': '127.0.0.1', 'public-bootstrap.test': lan, 'stun.test': lan }
     },
-    stun: { host: lan, port: stunPort },
+    stun: { host: 'stun.test', port: stunPort },
     log: (e) => events.push(e)
 });
 const web = http.createServer((req, res) => { if (!gateway.handleRequest(req, res)) { res.writeHead(404); res.end(); } });
@@ -248,6 +248,8 @@ const stunHandle = probeClient.udp?.(lan, stunPort, 4, {
     onClose: () => { stunState.closed = true; }
 } satisfies UplinkDatagramHandlers);
 await until(() => stunState.opened !== null, 8000);
+check('a named STUN server is resolved by the gateway before the source check',
+    events.some((e) => e.event === 'stun-reflexive') === true);
 check('STUN discovery reports a reflexive endpoint in UDP_OPENED',
     stunState.opened?.reflexive?.port === reflexivePort && stunState.opened?.reflexive?.family === 4,
     'present=' + !!stunState.opened?.reflexive);

@@ -1485,6 +1485,101 @@ class-wide per datagram; the STUN server, DNS aliases, reverse proxy and native 
 are explicit host-supplied fixture inputs (darwin-arm64/linux-x64 only). W11-W24 historical
 ceilings survive verbatim.
 
+## W26: a bounded live public-internet test
+
+The user's /gm task was "test it over the public internet then". W25 published `fa9d45f` with an
+offline host-provided simulation; W26 runs that published route against REAL public internet
+services from the host: a public RFC 5389 STUN server (`stun.l.google.com:19302`), public DNS for
+`node1.hyperdht.org`, and the real HyperDHT bootstrap literal `88.99.3.86:49737`. Requests carry
+only a random STUN transaction id and standard dht-rpc PING bytes; no secrets, environment
+values, API keys or personal details are sent to outside services. This is ONE bounded run on one
+host's network, not a load or availability measurement.
+
+The live test found a real defect in W25's STUN source check: an operator supplies a STUN
+HOSTNAME, but `RemoteInfo.address` is the resolved IP, so `sameAddress(rinfo.address, stun.host)`
+rejected every public STUN reply. `udp.ts` now resolves the STUN host with the gateway's own
+`resolveForConnect` and accepts a reflexive answer only from one of those resolved addresses;
+the STUN exchange is already cancelled by the association's AbortSignal on teardown. An offline
+regression in `check-public-hyperswarm.mts` configures a named STUN server (`stun.test` policy
+alias) and asserts that discovery still succeeds; the suite floor rises from 33 to 34.
+
+Verbatim log of the bounded live run (`/tmp/owc-live-1796785900/live-3.log`):
+
+```
+LIVE_STUN_OPENED=true
+LIVE_STUN_REFLEXIVE_PUBLIC=true
+LIVE_PUBLIC_UDP_OPENED=true
+GUEST REQUIRED=true
+GUEST PUBLIC_PING=OK
+GUEST PING_FROM_MATCH=true
+GUEST PUBLIC_SWARM_FLUSH=OK
+GUEST PUBLIC_NODES=3
+GUEST GUEST_DONE=OK
+LIVE_PUBLIC_CONNECT=true
+LIVE_PUBLIC_RESPONSE=true
+LIVE_TOKEN_FREE=true
+LIVE_EVENTS=175
+```
+
+`PUBLIC_PING=OK` with `PING_FROM_MATCH=true` is a dht-rpc PING reply from the public bootstrap
+node reaching the GUEST through the gateway UDP association with the exact `from.host`/`from.port`
+identity; `PUBLIC_NODES=3` is a guest `new Hyperswarm()` with DEFAULT public bootstrap nodes
+announcing a topic and flushing discovery (`PUBLIC_SWARM_FLUSH=OK`). `LIVE_PUBLIC_CONNECT=true`
+and `LIVE_PUBLIC_RESPONSE=true` are judged gateway log events for public addresses;
+`LIVE_STUN_REFLEXIVE_PUBLIC=true` is a public reflexive endpoint in `UdpOpened.reflexive`.
+`LIVE_TOKEN_FREE=true` asserts no bearer token in any of the 175 gateway log events. The
+pre-fix live run (`live-1.log`) had `LIVE_STUN_REFLEXIVE_PUBLIC=false` and everything else green.
+
+Complete stdout of `node scripts/check-uplink-gate.mjs` on the implementation tree:
+
+```
+PASS uplink-protocol exit=0
+PASS ca-roots exit=0
+PASS aead-wasm exit=0
+PASS quic-guest exit=0
+PASS napi-guest exit=0
+PASS check-gateway exit=0 pass=202 (floor 202) fail=0 held=0
+PASS check-wire exit=0 pass=60 (floor 60) fail=0 held=0
+PASS check-inbound exit=0 pass=32 (floor 32) fail=0 held=0
+PASS check-gateway-fetch exit=0 pass=28 (floor 28) fail=0 held=0
+PASS check-gateway-fixes exit=0 pass=34 (floor 34) fail=0 held=0
+PASS check-gateway-lookup-disjoint exit=0 pass=8 (floor 8) fail=0 held=0
+PASS check-web3 exit=0 pass=33 (floor 33) fail=0 held=0
+PASS check-hyperswarm exit=0 pass=26 (floor 26) fail=0 held=0
+PASS check-udx-shim exit=0 pass=7 (floor 7) fail=0 held=0
+PASS check-remote-hyperswarm exit=0 pass=31 (floor 31) fail=0 held=0
+PASS check-remote-peer exit=0 pass=23 (floor 23) fail=0 held=0
+PASS check-public-hyperswarm exit=0 pass=34 (floor 34) fail=0 held=0
+PASS check-quic-present exit=0 pass=12 (floor 12) fail=0 held=0
+PASS check-tls12-handshake exit=0 pass=20 (floor 20) fail=0 held=0
+PASS check-gateway-fetch-stream exit=0 pass=37 (floor 37) fail=0 held=0
+PASS check-uplink-fetch exit=0 pass=21 (floor 21) fail=0 held=0
+PASS check-http-wire-route exit=0 pass=15 (floor 15) fail=0 held=0
+PASS check-uplink exit=0 pass=16 (floor 16) fail=0 held=0
+PASS check-uplink-guest exit=0 pass=18 (floor 18) fail=0 held=0
+PASS check-uplink-inbound exit=0 pass=49 (floor 49) fail=0 held=0
+PASS check-uplink-fixes exit=0 pass=17 (floor 17) fail=0 held=0
+PASS check-virtual-nic exit=0 pass=29 (floor 29) fail=0 held=0
+PASS check-cluster-namespace exit=0 pass=15 (floor 15) fail=0 held=0
+PASS check-aead-wasm exit=0 pass=24 (floor 24) fail=0 held=0
+PASS check-container-bridge exit=0 pass=7 (floor 7) fail=0 held=0
+PASS check-gateway-fetch-bounds exit=0 pass=6 (floor 6) fail=0 held=0
+PASS check-uplink-tls exit=0 pass=9 (floor 9) fail=0 held=0
+PASS check-tls-throughput exit=0 pass=15 (floor 15) fail=0 held=0
+PASS check-tls-bridge-bound exit=0 pass=2 (floor 2) fail=0 held=0
+PASS check-tls-fallback exit=0 pass=3 (floor 3) fail=0 held=0
+uplink gate: 35 suites, 0 failed, 0 held
+all uplink checks ran and passed
+```
+
+Claim ceilings: one bounded live-internet run; NO `connection` event or encrypted payload with a
+third-party public/mainnet Hyperswarm peer was witnessed (only public DHT bootstrap, PING and
+topic announce/flush), and no holepunching/NAT traversal, TURN allocation, ICE agent, blind relay,
+IPv6 UDX stream, real-Chrome/`:5173`, CI run id or >=95 percent corpus gate. Public network
+conditions are outside this repo's control; no throughput, availability or multi-run claim. W26
+also fixes the named-STUN source check and names it as an offline regression; W11-W25 historical
+ceilings survive verbatim.
+
 ## Not witnessed here
 
 A 4 MiB TLS round trip in real Chrome (fails on both trees, W12), a hidden or throttled browser tab, two concurrent browser tabs sharing one gateway, a

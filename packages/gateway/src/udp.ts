@@ -135,7 +135,12 @@ export function stunReflexive(bytes: Uint8Array, id: Uint8Array): P.UdpOpened['r
 }
 
 /** One bounded STUN exchange on the association's own socket; the signal cancels its timer on destroy. */
-function discoverReflexive(socket: DgramSocket, stun: { host: string; port: number }, signal: AbortSignal): Promise<P.UdpOpened['reflexive']> {
+function discoverReflexive(
+	socket: DgramSocket,
+	stun: { host: string; port: number },
+	sources: readonly string[],
+	signal: AbortSignal
+): Promise<P.UdpOpened['reflexive']> {
 	return new Promise((resolve) => {
 		const id = new Uint8Array(12);
 		randomFillSync(id);
@@ -148,7 +153,7 @@ function discoverReflexive(socket: DgramSocket, stun: { host: string; port: numb
 		const onAbort = () => done(undefined);
 		/* The reflexive answer is DATA, but it must come from the operator's STUN endpoint. */
 		const onMessage = (bytes: Uint8Array, rinfo: RemoteInfo) => {
-			if (rinfo.port !== stun.port || !sameAddress(rinfo.address, stun.host)) return;
+			if (rinfo.port !== stun.port || !sources.some((address) => sameAddress(rinfo.address, address))) return;
 			const found = stunReflexive(bytes, id);
 			if (found !== null) done(found);
 		};
@@ -156,7 +161,7 @@ function discoverReflexive(socket: DgramSocket, stun: { host: string; port: numb
 		signal.addEventListener('abort', onAbort, { once: true });
 		socket.on('message', onMessage);
 		if (signal.aborted) return done(undefined);
-		try { socket.send(stunRequest(id), stun.port, stun.host); }
+		try { socket.send(stunRequest(id), stun.port, sources[0] ?? stun.host); }
 		catch { done(undefined); }
 	});
 }
@@ -224,7 +229,13 @@ export class UdpStream implements Stream {
 			socket.on('error', (error: Error) => this.onError(error));
 			socket.on('message', (bytes: Uint8Array, rinfo: RemoteInfo) => this.onDatagram(bytes, rinfo));
 			const info = socket.address();
-			const reflexive = deps.stun !== null ? await discoverReflexive(socket, deps.stun, this.abort.signal) : undefined;
+			let reflexive: P.UdpOpened['reflexive'];
+			if (deps.stun !== null) {
+				/* A STUN server may be named: resolve it with the gateway's own resolver and accept a
+				   reflexive answer only from one of the addresses that name resolved to. */
+				const sources = (await deps.resolveForConnect(deps.stun.host, 4, this.abort.signal)).map((candidate) => candidate.address);
+				if (!this.isClosed()) reflexive = await discoverReflexive(socket, deps.stun, sources, this.abort.signal);
+			}
 			if (this.isClosed()) return;
 			const opened: P.UdpOpened = { address: info.address, port: info.port, family };
 			if (reflexive !== undefined) {
