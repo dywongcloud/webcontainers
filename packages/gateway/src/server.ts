@@ -27,6 +27,7 @@ import { FetchStream, type FetchSession } from './fetch-stream.js';
 import { CreditBatcher, InboundRegistry, InboundStream, RelayStream, type InboundSession, type PublicBase, type RelayDeps } from './inbound.js';
 import { type Candidate, classifyAddress, Policy, type PolicyOptions } from './policy.js';
 import * as P from './protocol.js';
+import { RelayStream as UdpRelayStream, type RelayDeps as UdpRelayDeps, type RelaySession } from './relay.js';
 import { UdpStream, type DatagramFactory, type UdpDeps, type UdpSession } from './udp.js';
 
 export interface Limits {
@@ -71,6 +72,8 @@ export interface Limits {
 	fetchRequestTimeoutMs: number;
 	/** Live policy-judged UDP associations one session may hold (also bounded by maxStreamsPerSession and the connect bucket). */
 	maxUdpStreamsPerSession: number;
+	/** Live TURN-like relay allocations one session may hold (each is a child of one open UDP association). */
+	maxRelayStreamsPerSession: number;
 }
 
 export const DEFAULT_LIMITS: Limits = {
@@ -101,6 +104,7 @@ export const DEFAULT_LIMITS: Limits = {
 	maxFetchBodyBytes: P.MAX_FETCH_BODY_BYTES,
 	fetchRequestTimeoutMs: 300_000,
 	maxUdpStreamsPerSession: 16,
+	maxRelayStreamsPerSession: 4,
 };
 
 export interface GatewayOptions {
@@ -120,6 +124,8 @@ export interface GatewayOptions {
 		lookup?: typeof dns.promises.lookup;
 		connect?: (options: net.NetConnectOpts) => net.Socket;
 		datagram?: DatagramFactory;
+		/** Injectable clock for a relay allocation's absolute lifetime; default Date.now. */
+		now?: () => number;
 	};
 	/** Called for every notable event (session opened, refusal, connect, close). Never receives payload bytes or the token. */
 	log?: (event: Record<string, unknown>) => void;
@@ -515,12 +521,15 @@ class ResolveStream implements Stream {
 	}
 }
 
-class Session implements InboundSession, FetchSession, UdpSession {
+class Session implements InboundSession, FetchSession, UdpSession, RelaySession {
 	readonly id = randomBytes(6).toString('hex');
 	private readonly streams = new Map<number, Stream>();
 	private readonly exposureStreams = new Map<number, number>();
 	private fetches = 0;
 	private udps = 0;
+	private relays = 0;
+	/** Monotone within THIS session: a relay channel is never reused, even after its permission expires. */
+	private nextRelayChannel = P.RELAY_CHANNEL_MIN;
 	private nextServerId = 1;
 	private resolves = 0;
 	/** Names this session has a lookup outstanding for, with how many callers wait on each: the quota counts names, not callers (a pool of twelve connections to one name is one lookup). */
@@ -551,7 +560,7 @@ class Session implements InboundSession, FetchSession, UdpSession {
 			window: limits.window,
 			maxFrame: limits.maxFrame,
 			maxStreams: limits.maxStreamsPerSession,
-			features: ['tcp', 'dns', 'inbound', 'fetch', 'udp'],
+			features: ['tcp', 'dns', 'inbound', 'fetch', 'udp', 'relay'],
 			policy: gateway.policySummary(),
 			publicBase: this.publicBase,
 		};
@@ -663,6 +672,25 @@ class Session implements InboundSession, FetchSession, UdpSession {
 		this.udps = Math.max(0, this.udps - 1);
 	}
 
+	/** Counted in dispatch, released exactly once by the RelayStream on every terminal path. */
+	releaseRelay(): void {
+		this.relays = Math.max(0, this.relays - 1);
+	}
+
+	/** Only the gateway judges and mints: policy, an injectable now() and a monotone channel counter. */
+	udpRelayDeps(): UdpRelayDeps {
+		return {
+			policy: this.gateway.policy,
+			now: () => this.gateway.now(),
+			mintChannel: () => {
+				const channel = this.nextRelayChannel;
+				if (channel > P.RELAY_CHANNEL_MAX) return null;
+				this.nextRelayChannel = channel + 1;
+				return channel;
+			},
+		};
+	}
+
 	/** The policy-judged surfaces a UDP association needs, with THIS session's own lookup owner. */
 	udpDeps(): UdpDeps {
 		const gateway = this.gateway;
@@ -764,6 +792,24 @@ class Session implements InboundSession, FetchSession, UdpSession {
 					this.gateway.log({ event: 'error', session: this.id, detail: messageOf(error) });
 					stream.destroy(P.Reason.NetworkError, 'udp association failed', true);
 				});
+				return;
+			}
+			case P.Type.RelayOpen: {
+				if (frame.stream === 0 || frame.stream % 2 !== 0) return this.violation(frame.stream, 'client streams have even ids');
+				if (this.streams.size >= this.limits.maxStreamsPerSession) return this.refuse(frame.stream, P.Reason.Limit, 'too many streams in this session');
+				if (this.relays >= this.limits.maxRelayStreamsPerSession) return this.refuse(frame.stream, P.Reason.Limit, 'too many relay allocations in this session');
+				if (!this.takeConnect()) return this.refuse(frame.stream, P.Reason.Limit, 'too many connections per second');
+				const request = P.decodeRelayOpen(frame.payload);
+				if (request === null || frame.payload.length > this.limits.maxFrame) return this.refuse(frame.stream, P.Reason.BadRequest, 'invalid RELAY_OPEN');
+				/* The parent must be an open UDP association in THIS session; another session's id is refused. */
+				const parent = this.streams.get(request.parentStream);
+				if (!(parent instanceof UdpStream) || parent.relayEndpoint() === null) {
+					return this.refuse(frame.stream, P.Reason.Policy, 'the parent udp association is not open in this session');
+				}
+				const stream = new UdpRelayStream(this, frame.stream, parent, request.lifetimeMs);
+				this.streams.set(frame.stream, stream);
+				this.relays++;
+				stream.start();
 				return;
 			}
 			case P.Type.Resolve: {
@@ -931,6 +977,7 @@ class GatewayImpl implements Gateway {
 	private pendingUpgrades = 0;
 	private readonly errorDetail: 'full' | 'generic';
 	private readonly hooks: NonNullable<GatewayOptions['hooks']>;
+	private readonly clock: () => number;
 	private readonly wss: WebSocketServer;
 	private readonly logger: (event: Record<string, unknown>) => void;
 
@@ -949,6 +996,7 @@ class GatewayImpl implements Gateway {
 			&& Number.isInteger(stun.port) && stun.port >= 1 && stun.port <= 65535 ? { host: stun.host, port: stun.port } : null;
 		this.errorDetail = options.errorDetail ?? 'full';
 		this.hooks = options.hooks ?? {};
+		this.clock = this.hooks.now ?? Date.now;
 		this.logger = options.log ?? (() => {});
 		for (const entry of this.access.allowedHosts ?? DEFAULT_ALLOWED_HOSTS) {
 			if (entry.toLowerCase().replace(/\.$/, '').endsWith('.localhost')) throw new Error('a Host name under .localhost is reserved for exposures; control routes answer only on exact loopback names');
@@ -968,6 +1016,11 @@ class GatewayImpl implements Gateway {
 		try { this.logger(event); } catch { /* a logger must not break the gateway */ }
 	}
 
+	/** The clock a relay allocation uses for its absolute lifetime; injectable through hooks.now. */
+	now(): number {
+		return this.clock();
+	}
+
 	policySummary(): P.Welcome['policy'] {
 		return this.policy.summary();
 	}
@@ -975,7 +1028,7 @@ class GatewayImpl implements Gateway {
 	describe(publicBase?: PublicBase): Record<string, unknown> {
 		return {
 			enabled: true, version: 1, ws: this.path, subprotocol: P.SUBPROTOCOL, tokenSubprotocolPrefix: P.TOKEN_SUBPROTOCOL_PREFIX,
-			window: this.limits.window, aliases: [...this.policy.aliases.keys()], features: ['tcp', 'dns', 'inbound', 'fetch', 'udp'],
+			window: this.limits.window, aliases: [...this.policy.aliases.keys()], features: ['tcp', 'dns', 'inbound', 'fetch', 'udp', 'relay'],
 			publicBase: publicBase ?? this.inbound.publicBaseView(), fetchPath: this.path + '/fetch',
 		};
 	}

@@ -3,7 +3,7 @@
  * (optionally) publicly reachable servers through a gateway host. The hub talks to this interface only; GatewayClient (client.ts)
  * is the implementation that speaks owc-gw.v1 to a gateway over one WebSocket.
  */
-import type { Connected, ExposeRequest, Exposed, FetchHead, FetchRequest, InboundOpen, UdpOpened } from './protocol';
+import type { Connected, ExposeRequest, Exposed, FetchHead, FetchRequest, InboundOpen, RelayOpened, RelayRefreshed, UdpCandidate, UdpOpened } from './protocol';
 
 export interface UplinkConfig {
     /** ws:// or wss:// URL of the gateway's WebSocket, path included (for the playground: `ws://localhost:5173/__owc/gateway`). */
@@ -85,6 +85,8 @@ export interface UplinkDatagramHandlers {
     /** The gateway bound its local endpoint; `info` is gateway-minted. */
     onOpened(info: UdpOpened): void;
     onData(address: string, port: number, bytes: Uint8Array): void;
+    /** Informational ICE candidate data; never used for routing or folded into a peer address. */
+    onCandidate?(candidate: UdpCandidate): void;
     /** Exactly once, last. `error` is set when the association ended badly. */
     onClose(error?: UplinkError): void;
     onDrain?(): void;
@@ -98,6 +100,35 @@ export interface UplinkDatagram {
     /** The owner took `bytes` of UDP_FROM data: the gateway may send that much more. */
     consumed(bytes: number): void;
     /** Datagram bytes sent that have not gone out yet (waiting for credit). */
+    readonly queued: number;
+}
+
+/**
+ * A bounded TURN-like relay allocation on a NEW even stream, child of one open UDP_OPEN association.
+ * The gateway mints the relayed endpoint, channel, candidate set and absolute expiry; the client may
+ * send only whole datagrams to a gateway-reported channel. `consumed` grants CREDIT for RELAY_FROM
+ * bytes the owner has taken, and the window bounds what the gateway may have in flight.
+ */
+export interface UplinkRelayHandlers {
+    onOpened(info: RelayOpened): void;
+    /** Informational ICE candidate data, never authority. */
+    onCandidate?(candidate: UdpCandidate): void;
+    onData(channel: number, address: string, port: number, bytes: Uint8Array): void;
+    onRefreshed?(info: RelayRefreshed): void;
+    /** Exactly once, last. `error` is set when the allocation ended badly. */
+    onClose(error?: UplinkError): void;
+    onDrain?(): void;
+}
+
+export interface UplinkRelay {
+    /** Queues one datagram per RELAY_SEND frame to a gateway-reported channel. */
+    send(channel: number, bytes: Uint8Array): void;
+    /** Asks the gateway to re-judge its live permissions within the allocation's absolute lifetime. */
+    refresh(lifetimeMs: number): void;
+    /** Abandons the allocation with CLOSE. The owner asked for it, so onClose is not called. */
+    destroy(): void;
+    consumed(bytes: number): void;
+    /** Datagram bytes written that have not gone out yet (waiting for credit). */
     readonly queued: number;
 }
 
@@ -136,6 +167,8 @@ export interface Uplink {
     fetch?(request: FetchRequest, handlers: UplinkFetchHandlers): UplinkFetch;
     /** Optional policy-judged UDP association, one even stream per association; a typed legacy uplink need not implement it. Returns at once; the outcome arrives on `handlers`. */
     udp?(host: string, port: number, family: 4 | 6, handlers: UplinkDatagramHandlers): UplinkDatagram;
+    /** Optional bounded TURN-like relay allocation on a child stream of an open UDP association. */
+    relay?(parentStream: number, lifetimeMs: number, handlers: UplinkRelayHandlers): UplinkRelay;
     /** False while the gateway is known to be unreachable, so callers can fall back to what they did before. */
     available(): boolean;
     /** The features the current WELCOME advertised; an empty list before the first session opened. */

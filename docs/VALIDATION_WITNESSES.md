@@ -1657,6 +1657,114 @@ Claim ceilings: one bounded live rendezvous attempt and one real CI run; NO publ
 connection, NAT traversal, TURN/ICE, blind relay, IPv6 UDX stream or >=95 percent corpus gate.
 Witnesses are single-run and host-network dependent; W11-W26 historical ceilings survive verbatim.
 
+## W28: bounded relay wire, ICE checklist data, IPv6 UDX stream, and the remaining ceilings
+
+The user's /gm task was to finish the W27 held items: a third-party public/mainnet peer
+connection, holepunching/NAT traversal, TURN allocation/permission/channel, an ICE agent, blind
+relay/relayThrough, an IPv6 UDX stream or Noise connection, and the >=95 percent corpus gate.
+The read-only recursive swarm `wf_1f6bab42-beb` ran seven orient lanes, three design approaches,
+three judges, three adversarial refuters and a completeness critic (17 agents). All three refuters
+REFUTED the winning DESIGN_A, so the revision-level "finish all seven" claim is KILLED; the critic
+ranked a bounded offline ordering of primitives as the narrowest honest increment and named the
+frame-byte collision `0x41` (holepunch `UdpDataTtl` vs `RelayOpen`), resolved by moving `RelayOpen`
+to `0x44`. Final panel `wf_016eeac5-4af` (three adversarial refuters -- wire, shim, ceilings -- and a judge)
+returned 3/3 REFUTED and `survives=false`, so the revision-level "finish all seven" claim stays KILLED;
+the narrowest publishable claim is the bounded offline primitives above. Its six must-fixes are closed on
+this tree: the cumulative `GatewayClient` channel cap is now `MAX_RELAY_CHANNELS=64` with the gateway's
+live-eviction/monotone-mint semantics documented (`client.ts:1063-1071`) and an 11-channel
+`GatewayClient` churn witness; the ICE pair foundation is a
+bounded FNV hash with a 32-char regression check and the gather/priority wording is scoped; the shipped
+outbound SACK-only ACK bound now admits 32..50 pairs, witnessed below; `forwardRelay` advances `seq` with
+`seqCompare` and closes on `TYPE_CLOSE`, matching the narrowed libudx parity comment; the shipping
+placeholders and floors are filled; and the unwitnessed modalities are recorded as held ceilings below.
+
+W28 ships those primitives. `udx_napi_stream_relay_to` now links two streams, rewrites ONLY the
+native 20-byte header's destination id (bytes 4..7) and forwards the byte-identical datagram
+through the destination stream's socket; self-relay and chains longer than blind-relay's
+reciprocal pair are refused. A bounded TURN-like `owc-gw.v1` relay stream adds strict
+`RelayOpen`/`RelayOpened`/`RelaySend`/`RelayFrom`/`RelayRefresh`/`RelayRefreshed` and
+`UdpCandidate` codecs with a gateway-owned judged permission set, bounded lifetimes, an injectable
+`now()`, and RFC 8445 §5.1.2.2 candidate/pair priorities as INFORMATIONAL data; no
+client-installed permission, no token in URL/log, no new capability/endpoint/policy rule class.
+An information-only ICE checklist module bounds candidate pairs at 64 without timers, sockets or
+authority. An IPv6 UDX stream suite witnesses two guest shims exchanging native-format
+DATA/ACK/SACK frames over an IPv6 hub. The stale `docs/compatibility.md` CI prose is scoped, and
+the >=95 percent corpus criterion is quantified against the archived measurement.
+
+Verbatim witness lines: `relay-witness2.log` 25/25 (`CHECK PASS forwarded datagram is
+byte-identical except bytes 4..7`, `reciprocal pair forwards exactly one rewritten frame`);
+`check-gateway-relay.mts` 59/59 (`OBSERVED relay events: {"relay-open":5,"relay-permission":20,
+"relay-response":24,"relay-refresh":4}`, `OBSERVED candidate priorities:
+[["host",2130706431],["relay",16777215]]`, `VERDICT RELAY_WITNESS_GREEN`, `GatewayClient channel churn: 9+ distinct gateway-minted channels do not fail the client -- n=11 channels=11 closes=0`);
+`check-ipv6-udx.mts` 27/27 (`guest A write reaches guest B byte-exactly over IPv6`, `DATA seq
+advances one per 1152-byte packet in both directions`, `an out-of-order gap elicits a real
+SACK-only ACK`, `outbound SACK-only ACK carries >=32 pairs with data_offset 0 --
+pairs=32 frames=1`); `check-uplink-ice.mts` 37/37 (`RFC 8445 5.1.2.2 worked priorities`, `checklist: 9x9 = 81 combinations truncate at the top 64`). Gate: floors 59/37/27, 38 suites.
+
+Complete stdout of `node scripts/check-uplink-gate.mjs` on the implementation tree:
+
+```
+PASS uplink-protocol exit=0
+PASS ca-roots exit=0
+PASS aead-wasm exit=0
+PASS quic-guest exit=0
+PASS napi-guest exit=0
+PASS check-gateway exit=0 pass=202 (floor 202) fail=0 held=0
+PASS check-wire exit=0 pass=60 (floor 60) fail=0 held=0
+PASS check-inbound exit=0 pass=32 (floor 32) fail=0 held=0
+PASS check-gateway-fetch exit=0 pass=28 (floor 28) fail=0 held=0
+PASS check-gateway-fixes exit=0 pass=34 (floor 34) fail=0 held=0
+PASS check-gateway-lookup-disjoint exit=0 pass=8 (floor 8) fail=0 held=0
+PASS check-web3 exit=0 pass=33 (floor 33) fail=0 held=0
+PASS check-hyperswarm exit=0 pass=26 (floor 26) fail=0 held=0
+PASS check-udx-shim exit=0 pass=7 (floor 7) fail=0 held=0
+PASS check-remote-hyperswarm exit=0 pass=31 (floor 31) fail=0 held=0
+PASS check-remote-peer exit=0 pass=23 (floor 23) fail=0 held=0
+PASS check-public-hyperswarm exit=0 pass=34 (floor 34) fail=0 held=0
+PASS check-ipv6-udx exit=0 pass=27 (floor 27) fail=0 held=0
+PASS check-gateway-relay exit=0 pass=59 (floor 59) fail=0 held=0
+PASS check-uplink-ice exit=0 pass=37 (floor 37) fail=0 held=0
+PASS check-quic-present exit=0 pass=12 (floor 12) fail=0 held=0
+PASS check-tls12-handshake exit=0 pass=20 (floor 20) fail=0 held=0
+PASS check-gateway-fetch-stream exit=0 pass=37 (floor 37) fail=0 held=0
+PASS check-uplink-fetch exit=0 pass=21 (floor 21) fail=0 held=0
+PASS check-http-wire-route exit=0 pass=15 (floor 15) fail=0 held=0
+PASS check-uplink exit=0 pass=16 (floor 16) fail=0 held=0
+PASS check-uplink-guest exit=0 pass=18 (floor 18) fail=0 held=0
+PASS check-uplink-inbound exit=0 pass=49 (floor 49) fail=0 held=0
+PASS check-uplink-fixes exit=0 pass=17 (floor 17) fail=0 held=0
+PASS check-virtual-nic exit=0 pass=29 (floor 29) fail=0 held=0
+PASS check-cluster-namespace exit=0 pass=15 (floor 15) fail=0 held=0
+PASS check-aead-wasm exit=0 pass=24 (floor 24) fail=0 held=0
+PASS check-container-bridge exit=0 pass=7 (floor 7) fail=0 held=0
+PASS check-gateway-fetch-bounds exit=0 pass=6 (floor 6) fail=0 held=0
+PASS check-uplink-tls exit=0 pass=9 (floor 9) fail=0 held=0
+PASS check-tls-throughput exit=0 pass=15 (floor 15) fail=0 held=0
+PASS check-tls-bridge-bound exit=0 pass=2 (floor 2) fail=0 held=0
+PASS check-tls-fallback exit=0 pass=3 (floor 3) fail=0 held=0
+uplink gate: 38 suites, 0 failed, 0 held
+all uplink checks ran and passed
+```
+
+Claim ceilings: bounded offline primitives and informational ICE candidate gathering, NOT a
+`connection` event or encrypted payload with a third-party public/mainnet peer, a full RFC 8445
+ICE agent (no connectivity checks, nomination, consent freshness or trickle), an RFC 5766 TURN
+server (no credentials/MESSAGE-INTEGRITY), holepunching/NAT traversal across a real NAT (P1
+stable reflexive endpoint, P3 256 birthday sockets vs 16 associations, P4 interface events,
+P5 low-TTL probes), a `relayThrough`/blind-relay end-to-end session (guest `relay.Client` still
+needs the missing `dht.connect`), an IPv6 Noise/dht-rpc connection (dht-rpc peer encoding is
+IPv4-only), or the >=95 percent corpus gate. The archived 349-package measurement is 91.1%
+byte-identical (93.4% with the two softer families set aside); no corpus manifest, exercise
+scripts or host/guest triples are checked in, so the finish line needs those artifacts and at
+least 14 further byte-identical entries. Panel-scoped ceilings: the reciprocal relay pair's
+no-loop property was witnessed against a raw no-op endpoint, not a live blind-relay session; the
+IPv6 hub refuses IPv4-source sends, so IPv4-fallback delivery is unwitnessed; the 1152-byte bound
+is IPv4-derived payload-only with no hub MTU budget; the over-bound fail-closed shapes used
+`dataOffset=0`; the panel ran no new browser/CI relay witness, and the 9-channel churn witness used
+a raw frame client for the cap-eviction path; the >8-channel `GatewayClient` churn
+case is now witnessed with 11 distinct channels and zero closes. W11-W27 historical ceilings
+survive verbatim.
+
 ## Not witnessed here
 
 A 4 MiB TLS round trip in real Chrome (fails on both trees, W12), a hidden or throttled browser tab, two concurrent browser tabs sharing one gateway, a

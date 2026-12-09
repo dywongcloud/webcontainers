@@ -21,6 +21,7 @@ import type {
     UplinkInbound, UplinkInboundHandlers, UplinkExposure, UplinkExposureHandlers,
     UplinkFetch, UplinkFetchHandlers,
     UplinkDatagram, UplinkDatagramHandlers,
+    UplinkRelay, UplinkRelayHandlers,
 } from './types';
 
 interface SocketLike {
@@ -110,6 +111,13 @@ function validFetchHandlers(value: unknown): value is UplinkFetchHandlers {
 function validDatagramHandlers(value: unknown): value is UplinkDatagramHandlers {
     if (value === null || typeof value !== 'object') return false;
     const handlers = value as Partial<UplinkDatagramHandlers>;
+    return typeof handlers.onOpened === 'function' && typeof handlers.onData === 'function'
+        && typeof handlers.onClose === 'function';
+}
+
+function validRelayHandlers(value: unknown): value is UplinkRelayHandlers {
+    if (value === null || typeof value !== 'object') return false;
+    const handlers = value as Partial<UplinkRelayHandlers>;
     return typeof handlers.onOpened === 'function' && typeof handlers.onData === 'function'
         && typeof handlers.onClose === 'function';
 }
@@ -356,6 +364,8 @@ interface DatagramState {
     settled: boolean;
     /** Datagrams were held back for credit when send() returned: `onDrain` is owed when they have all gone out. */
     blocked: boolean;
+    /** Informational candidate frames on the parent association are bounded per stream. */
+    candidateUpdates: number;
 }
 
 /** The owner's capability for one UDP association; the datagram pump keeps its own queue and credit. */
@@ -386,6 +396,65 @@ class RefusedDatagram implements UplinkDatagram {
         queueMicrotask(() => { invoke(() => handlers.onClose(error)); });
     }
     send(): void {}
+    destroy(): void {}
+    consumed(): void {}
+}
+
+/** One bounded relay allocation on its own even stream, with whole-datagram RELAY_SEND pumping. */
+interface RelayState {
+    readonly id: number;
+    readonly stream: Stream;
+    readonly parentStream: number;
+    readonly handlers: UplinkRelayHandlers;
+    /** Each entry is ONE datagram for one gateway-reported channel; never split across frames. */
+    readonly queue: Array<{ channel: number; bytes: Uint8Array }>;
+    queued: number;
+    opened: boolean;
+    channel: number | null;
+    /** Only channels the gateway reported (RELAY_OPENED / RELAY_FROM); no client-installed permission. */
+    readonly channels: Set<number>;
+    /** RELAY_FROM bytes the owner has not yet taken: the gateway may never have more than the window in flight. */
+    unconsumed: number;
+    settled: boolean;
+    blocked: boolean;
+    candidateUpdates: number;
+}
+
+/** The owner's capability for one relay allocation; every value it may use came from the gateway. */
+class RelayHandle implements UplinkRelay {
+    constructor(private readonly client: GatewayClient, private readonly state: RelayState) {}
+    get queued(): number { return this.state.queued; }
+    send(channel: number, bytes: Uint8Array): void {
+        const state = this.state;
+        if (state.settled || !Number.isInteger(channel) || !state.channels.has(channel)
+            || bytes.length === 0 || bytes.length > this.client.maxFrame - 2) return;
+        state.queue.push({ channel, bytes });
+        state.queued += bytes.length;
+        this.client.pumpRelays(state);
+        if (state.queued > 0) state.blocked = true;
+    }
+    refresh(lifetimeMs: number): void {
+        if (this.state.settled) return;
+        const payload = P.encodeRelayRefresh(lifetimeMs);
+        if (payload !== null) this.client.sendFrame(P.Type.RelayRefresh, this.state.id, payload);
+    }
+    destroy(): void { this.client.abandonRelay(this.state); }
+    consumed(bytes: number): void {
+        if (!Number.isFinite(bytes) || bytes <= 0) return;
+        const granted = Math.min(bytes, this.state.unconsumed);
+        this.state.unconsumed -= granted;
+        if (granted > 0) this.state.stream.consumed(granted);
+    }
+}
+
+/** A relay allocation that cannot even be allocated still reports exactly one close. */
+class RefusedRelay implements UplinkRelay {
+    readonly queued = 0;
+    constructor(handlers: UplinkRelayHandlers, error: UplinkError) {
+        queueMicrotask(() => { invoke(() => handlers.onClose(error)); });
+    }
+    send(): void {}
+    refresh(): void {}
     destroy(): void {}
     consumed(): void {}
 }
@@ -460,6 +529,7 @@ export class GatewayClient implements Uplink {
     private readonly streams = new Map<number, Stream>();
     private readonly fetchStreams = new Map<number, FetchState>();
     private readonly datagramStreams = new Map<number, DatagramState>();
+    private readonly relayStreams = new Map<number, RelayState>();
     private readonly queries = new Map<number, { resolve(value: unknown): void; reject(error: UplinkError): void }>();
     /** One even control stream per exposure request in this session, keyed by that stream's id. */
     private readonly controls = new Map<number, ControlState>();
@@ -695,7 +765,7 @@ export class GatewayClient implements Uplink {
         const stream = new Stream(id, '', 0, 0, null, this);
         const state: DatagramState = {
             id, stream, host: clean.host, port: clean.port, family: clean.family, handlers,
-            queue: [], queued: 0, opened: false, unconsumed: 0, settled: false, blocked: false,
+            queue: [], queued: 0, opened: false, unconsumed: 0, settled: false, blocked: false, candidateUpdates: 0,
         };
         this.streams.set(id, stream);
         this.datagramStreams.set(id, state);
@@ -803,6 +873,22 @@ export class GatewayClient implements Uplink {
                 }
                 return;
             }
+            case P.Type.UdpCandidate: {
+                if (++state.candidateUpdates > P.MAX_RELAY_CANDIDATE_UPDATES) {
+                    this.failDatagram(state, { code: 'EPROTO', message: 'too many informational candidate updates' }, true);
+                    return;
+                }
+                const candidate = P.decodeUdpCandidate(frame.payload);
+                if (candidate === null) {
+                    this.failDatagram(state, { code: 'EPROTO', message: 'the gateway sent an invalid candidate' }, true);
+                    return;
+                }
+                /* Informational only: no routing call, no peer-address folding. */
+                if (!invoke(() => state.handlers.onCandidate?.(candidate))) {
+                    this.failDatagram(state, handlerFailure('a datagram handler failed'), true);
+                }
+                return;
+            }
             case P.Type.Credit: {
                 const granted = P.decodeCredit(frame.payload);
                 if (state.stream.sendCredit + granted > window) {
@@ -822,6 +908,206 @@ export class GatewayClient implements Uplink {
             case P.Type.Fail: {
                 const { reason, detail } = P.decodeReason(frame.payload);
                 this.settleDatagram(state, errorFor(reason, detail, 'the gateway could not open the datagram association'));
+                return;
+            }
+            default:
+                return;
+        }
+    }
+
+    /**
+     * One bounded TURN-like relay allocation on a NEW even stream, child of an existing UDP_OPEN
+     * association. parentStream and lifetimeMs are validated against the SAME decoder the gateway
+     * uses before anything reaches the wire; the WELCOME 'relay' feature gates the open frame.
+     */
+    relay(parentStream: number, lifetimeMs: number, handlers: UplinkRelayHandlers): UplinkRelay {
+        if (!validRelayHandlers(handlers as unknown)) {
+            return new RefusedRelay({ onOpened: () => {}, onData: () => {}, onClose: () => {} },
+                { code: 'EINVAL', message: 'a relay allocation needs handlers' });
+        }
+        const refused = (error: UplinkError): UplinkRelay => new RefusedRelay(handlers, error);
+        if (this.closed) return refused({ code: 'ECONNRESET', message: 'the gateway client was closed' });
+        const open = P.encodeRelayOpen(parentStream, lifetimeMs);
+        if (open === null || P.decodeRelayOpen(open) === null) {
+            return refused({ code: 'EINVAL', message: 'the relay allocation has an invalid shape' });
+        }
+        const id = this.allocate();
+        if (id === null) return refused({ code: 'ENOBUFS', message: 'too many streams through the gateway' });
+        const stream = new Stream(id, '', 0, 0, null, this);
+        const state: RelayState = {
+            id, stream, parentStream, handlers, queue: [], queued: 0, opened: false, channel: null,
+            channels: new Set<number>(), unconsumed: 0, settled: false, blocked: false, candidateUpdates: 0,
+        };
+        this.streams.set(id, stream);
+        this.relayStreams.set(id, state);
+        void this.startRelay(state, open);
+        return new RelayHandle(this, state);
+    }
+
+    /** The owner gave up on a relay allocation: one CLOSE, no close callback. */
+    abandonRelay(state: RelayState): void {
+        if (state.settled) return;
+        state.settled = true;
+        this.relayStreams.delete(state.id);
+        state.queue.length = 0;
+        state.queued = 0;
+        this.abandon(state.stream);
+    }
+
+    private async startRelay(state: RelayState, open: Uint8Array): Promise<void> {
+        try {
+            await this.ready();
+        } catch (error) {
+            this.settleRelay(state, error as UplinkError);
+            return;
+        }
+        if (state.settled) return;
+        const welcome = this.welcome;
+        if (welcome === null || !welcome.features.includes('relay')) {
+            this.settleRelay(state, { code: 'ENOTSUP', message: 'the gateway does not advertise a relay feature' });
+            return;
+        }
+        state.stream.state = 'open';
+        state.stream.sendCredit = welcome.window;
+        this.sendFrame(P.Type.RelayOpen, state.id, open);
+    }
+
+    /** Spends whole datagrams only, as CREDIT and the gateway's window allow. */
+    pumpRelays(state: RelayState): void {
+        if (state.settled || !state.opened || state.stream.state !== 'open') return;
+        while (state.queue.length > 0) {
+            const head = state.queue[0];
+            if (head.bytes.length > state.stream.sendCredit || head.bytes.length > this.maxFrame - 2) break;
+            const encoded = P.encodeRelaySend(head.channel, head.bytes, this.maxFrame);
+            state.queue.shift();
+            state.queued -= head.bytes.length;
+            if (encoded === null) continue;
+            this.sendFrame(P.Type.RelaySend, state.id, encoded);
+            state.stream.sendCredit -= head.bytes.length;
+        }
+        if (state.blocked && state.queued === 0) {
+            state.blocked = false;
+            invoke(() => state.handlers.onDrain?.());
+        }
+    }
+
+    /** Exactly one terminal close callback for a relay allocation, after its stream is retired. */
+    private settleRelay(state: RelayState, error?: UplinkError): void {
+        if (state.settled) return;
+        state.settled = true;
+        this.relayStreams.delete(state.id);
+        state.queue.length = 0;
+        state.queued = 0;
+        this.finish(state.stream, error);
+        invoke(() => state.handlers.onClose(error));
+    }
+
+    private failRelay(state: RelayState, error: UplinkError, reset: boolean): void {
+        if (state.settled) return;
+        this.sendFrame(P.Type.Close, state.id, P.encodeReason(reset ? P.Reason.Reset : P.Reason.Protocol, error.message));
+        this.settleRelay(state, error);
+    }
+
+    private receiveRelay(state: RelayState, frame: P.Frame): void {
+        if (state.settled) return;
+        const window = this.welcome?.window ?? 65536;
+        switch (frame.type) {
+            case P.Type.RelayOpened: {
+                if (state.opened) {
+                    this.failRelay(state, { code: 'EPROTO', message: 'the gateway opened the relay allocation twice' }, true);
+                    return;
+                }
+                const info = P.decodeRelayOpened(frame.payload);
+                if (info === null) {
+                    this.failRelay(state, { code: 'EPROTO', message: 'the gateway sent an invalid RELAY_OPENED payload' }, true);
+                    return;
+                }
+                state.opened = true;
+                state.channel = info.channel;
+                state.channels.add(info.channel);
+                for (const candidate of info.candidates) {
+                    if (!invoke(() => state.handlers.onCandidate?.(candidate))) {
+                        this.failRelay(state, handlerFailure('a relay handler failed'), true);
+                        return;
+                    }
+                }
+                if (!invoke(() => state.handlers.onOpened(info))) {
+                    this.failRelay(state, handlerFailure('a relay handler failed'), true);
+                    return;
+                }
+                this.pumpRelays(state);
+                return;
+            }
+            case P.Type.UdpCandidate: {
+                if (++state.candidateUpdates > P.MAX_RELAY_CANDIDATE_UPDATES) {
+                    this.failRelay(state, { code: 'EPROTO', message: 'too many informational candidate updates' }, true);
+                    return;
+                }
+                const candidate = P.decodeUdpCandidate(frame.payload);
+                if (candidate === null) {
+                    this.failRelay(state, { code: 'EPROTO', message: 'the gateway sent an invalid candidate' }, true);
+                    return;
+                }
+                if (!invoke(() => state.handlers.onCandidate?.(candidate))) {
+                    this.failRelay(state, handlerFailure('a relay handler failed'), true);
+                }
+                return;
+            }
+            case P.Type.RelayFrom: {
+                const from = P.decodeRelayFrom(frame.payload, this.maxFrame);
+                if (from === null || !state.opened || from.bytes.length > this.maxFrame
+                    || state.unconsumed + from.bytes.length > window) {
+                    this.failRelay(state, { code: 'EPROTO', message: 'the gateway sent an invalid relay datagram or more in flight than the window granted' }, true);
+                    return;
+                }
+                /* The channel was minted and judged by the gateway; this is a bounded capability list,
+                   never a client-installed permission or a policy decision. */
+                if (!state.channels.has(from.channel)) {
+                    /* The gateway evicts LIVE permissions at MAX_RELAY_PERMISSIONS and mints a
+                       fresh monotone channel per judged source. The client's capability list is
+                       cumulative for the allocation, bounded by MAX_RELAY_CHANNELS (not 8). */
+                    if (state.channels.size >= P.MAX_RELAY_CHANNELS) {
+                        this.failRelay(state, { code: 'EPROTO', message: 'too many gateway-reported channels' }, true);
+                        return;
+                    }
+                    state.channels.add(from.channel);
+                }
+                state.unconsumed += from.bytes.length;
+                if (!invoke(() => state.handlers.onData(from.channel, from.address, from.port, from.bytes))) {
+                    this.failRelay(state, handlerFailure('a relay handler failed'), true);
+                }
+                return;
+            }
+            case P.Type.Credit: {
+                const granted = P.decodeCredit(frame.payload);
+                if (state.stream.sendCredit + granted > window) {
+                    this.failRelay(state, { code: 'EPROTO', message: 'credit above the window' }, true);
+                    return;
+                }
+                state.stream.sendCredit += granted;
+                this.pumpRelays(state);
+                return;
+            }
+            case P.Type.RelayRefreshed: {
+                const info = P.decodeRelayRefreshed(frame.payload);
+                if (info === null || !state.opened) {
+                    this.failRelay(state, { code: 'EPROTO', message: 'the gateway sent an invalid RELAY_REFRESHED payload' }, true);
+                    return;
+                }
+                if (!invoke(() => state.handlers.onRefreshed?.(info))) {
+                    this.failRelay(state, handlerFailure('a relay handler failed'), true);
+                }
+                return;
+            }
+            case P.Type.Close: {
+                const { reason, detail } = P.decodeReason(frame.payload);
+                const clean = reason === P.Reason.Ok || reason === P.Reason.Voluntary;
+                this.settleRelay(state, clean ? undefined : errorFor(reason, detail, 'the relay allocation was closed by the gateway'));
+                return;
+            }
+            case P.Type.Fail: {
+                const { reason, detail } = P.decodeReason(frame.payload);
+                this.settleRelay(state, errorFor(reason, detail, 'the gateway could not open the relay allocation'));
                 return;
             }
             default:
@@ -899,13 +1185,14 @@ export class GatewayClient implements Uplink {
 
     /** Even ids are never reused while a stream, query or control still holds them. */
     private allocate(): number | null {
-        const limit = this.streams.size + this.fetchStreams.size + this.datagramStreams.size + this.queries.size + this.controls.size + 1;
+        const limit = this.streams.size + this.fetchStreams.size + this.datagramStreams.size + this.relayStreams.size
+            + this.queries.size + this.controls.size + 1;
         for (let attempt = 0; attempt <= limit; attempt++) {
             const id = this.nextId;
             this.nextId += 2;
             if (this.nextId > 0xfffffffe) this.nextId = 2;
             if (id !== 0 && !this.streams.has(id) && !this.fetchStreams.has(id) && !this.datagramStreams.has(id)
-                && !this.queries.has(id) && !this.controls.has(id)) return id;
+                && !this.relayStreams.has(id) && !this.queries.has(id) && !this.controls.has(id)) return id;
         }
         return null;
     }
@@ -1045,6 +1332,7 @@ export class GatewayClient implements Uplink {
         for (const stream of streams) this.finish(stream, error, false);
         for (const state of [...this.fetchStreams.values()]) this.settleFetch(state, error);
         for (const state of [...this.datagramStreams.values()]) this.settleDatagram(state, error);
+        for (const state of [...this.relayStreams.values()]) this.settleRelay(state, error);
         const queries = [...this.queries.values()];
         this.queries.clear();
         for (const query of queries) query.reject(error);
@@ -1435,6 +1723,8 @@ export class GatewayClient implements Uplink {
         if (control !== undefined) { this.receiveControl(control, frame); return; }
         const fetch = this.fetchStreams.get(frame.stream);
         if (fetch !== undefined) { this.receiveFetch(fetch, frame); return; }
+        const relay = this.relayStreams.get(frame.stream);
+        if (relay !== undefined) { this.receiveRelay(relay, frame); return; }
         const datagram = this.datagramStreams.get(frame.stream);
         if (datagram !== undefined) { this.receiveDatagram(datagram, frame); return; }
         const query = this.queries.get(frame.stream);

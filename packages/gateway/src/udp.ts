@@ -184,6 +184,10 @@ export class UdpStream implements Stream {
 	private waitingDrain = false;
 	private released = false;
 	private dropLogged = 0;
+	/** The gateway-minted endpoint of this association's ONE bound socket, shared with one child relay. */
+	private opened: P.UdpOpened | null = null;
+	/** At most one relay child: its sink is invoked by the SAME 'message' listener, never a second one. */
+	private relaySink: ((bytes: Uint8Array, rinfo: RemoteInfo) => boolean) | null = null;
 	/** A bind in flight is settled by destroy(), so start() never waits on a socket that is gone. */
 	private bindCleanup: (() => void) | null = null;
 	private bindDone: (() => void) | null = null;
@@ -243,6 +247,7 @@ export class UdpStream implements Stream {
 				this.session.log({ event: 'stun-reflexive', session: this.session.id, stream: this.id, address: reflexive.address, port: reflexive.port, family: reflexive.family });
 			}
 			this.state = 'open';
+			this.opened = opened;
 			this.session.send(P.Type.UdpOpened, this.id, JSON.stringify(opened));
 			this.session.log({ event: 'udp-connect', session: this.session.id, stream: this.id, host, port, address: target.address, family, localPort: opened.port });
 		} catch (error) {
@@ -334,11 +339,49 @@ export class UdpStream implements Stream {
 		}
 	}
 
+	/** A relay child reads the association's gateway-minted endpoint, never mints one of its own. */
+	relayEndpoint(): P.UdpOpened | null {
+		if (this.state !== 'open' || this.socket === null || this.opened === null) return null;
+		const endpoint: P.UdpOpened = { address: this.opened.address, port: this.opened.port, family: this.opened.family };
+		const reflexive = this.opened.reflexive;
+		if (reflexive !== undefined) endpoint.reflexive = { ...reflexive };
+		return endpoint;
+	}
+
+	/** The destination already judged at UDP_OPEN; a relay re-judges it before granting anything. */
+	judgedTarget(): { address: string; port: number; family: 4 | 6 } | null {
+		return this.state === 'open' ? { address: this.target, port: this.request.port, family: this.request.family } : null;
+	}
+
+	/** Exactly one relay child may claim the ONE 'message' listener; cleared on either destroy. */
+	setRelaySink(sink: (bytes: Uint8Array, rinfo: RemoteInfo) => boolean): boolean {
+		if (this.state !== 'open' || this.socket === null || this.relaySink !== null) return false;
+		this.relaySink = sink;
+		return true;
+	}
+
+	clearRelaySink(sink: (bytes: Uint8Array, rinfo: RemoteInfo) => boolean): void {
+		if (this.relaySink === sink) this.relaySink = null;
+	}
+
+	/** The child sends through THIS socket: no second bind, no second 'message' listener. */
+	sendFromRelay(bytes: Uint8Array, port: number, address: string, done: (error: Error | null) => void): boolean {
+		const socket = this.socket;
+		if (this.state !== 'open' || socket === null) return false;
+		try { socket.send(bytes, port, address, (error) => done(error ?? null)); }
+		catch { return false; }
+		return true;
+	}
+
 	/** A reply is taken from the judged destination, or from a source the policy judges afresh. */
 	private onDatagram(bytes: Uint8Array, rinfo: RemoteInfo): void {
 		if (this.state !== 'open') return;
 		/* A STUN Binding Response belongs to the association's own discovery, not a remote peer. */
 		if (bytes.length >= 20 && new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength).getUint32(4) === STUN_COOKIE) return;
+		/* The relay child reuses this single listener; when it consumed the datagram the association
+		   does not also answer UDP_FROM on the same bytes. STUN_COOKIE is never bypassed. */
+		const sink = this.relaySink;
+		if (sink !== null && sink(bytes, rinfo)) return;
 		const judgedDestination = sameAddress(this.target, rinfo.address) && rinfo.port === this.request.port;
 		if (!judgedDestination && !this.approvedSource(rinfo)) {
 			/* Bounded diagnostic: every refusal is dropped, the first few are logged so a
@@ -417,6 +460,8 @@ export class UdpStream implements Stream {
 		this.queue.length = 0;
 		this.queued = 0;
 		this.unflushed = 0;
+		this.opened = null;
+		this.relaySink = null;
 		this.release();
 		const socket = this.socket;
 		this.socket = null;

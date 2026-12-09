@@ -34,6 +34,23 @@ export const MAX_FETCH_BODY_BYTES = 11 * 1024 * 1024;
 export const MAX_FETCH_JSON_BYTES = 16 * 1024 * 1024;
 /** Hard cap on one FETCH or FETCH_HEAD JSON payload on the streaming wire path. */
 export const MAX_FETCH_HEAD_BYTES = 64 * 1024;
+/** Hard cap on one relay head (RELAY_OPENED, RELAY_REFRESHED, UDP_CANDIDATE) JSON payload. */
+export const MAX_RELAY_HEAD_BYTES = 4096;
+export const MAX_RELAY_CANDIDATES = 8;
+export const MAX_RELAY_CANDIDATE_UPDATES = 8;
+export const MAX_RELAY_PERMISSIONS = 8;
+/** Bounded cumulative client capability list; the gateway evicts LIVE permissions at 8. */
+export const MAX_RELAY_CHANNELS = 64;
+export const MAX_RELAY_STREAMS_PER_PARENT = 1;
+export const RELAY_LIFETIME_MIN_MS = 30_000;
+export const RELAY_LIFETIME_MAX_MS = 600_000;
+export const RELAY_PERMISSION_LIFETIME_MS = 300_000;
+export const RELAY_CHANNEL_LIFETIME_MS = 600_000;
+export const RELAY_CHANNEL_MIN = 0x4000;
+export const RELAY_CHANNEL_MAX = 0x7ffe;
+export const RELAY_COMPONENT = 1;
+/** Informational bound for an ICE checklist; no gateway decision reads one. */
+export const MAX_ICE_PAIRS = 64;
 
 export const Type = {
 	// session
@@ -67,6 +84,18 @@ export const Type = {
 	UdpOpen: 0x40,
 	UdpOpened: 0xc0,
 	UdpFrom: 0xc1,
+	// A TURN-like relay allocation is a CHILD of an existing open UDP_OPEN association: it uses
+	// the parent's single bound socket and a NEW even stream. 0x41 is reserved for the holepunch
+	// lane's UDP_DATA_TTL; the relay open byte is 0x44. Client frames carry only a parent id, a
+	// bounded lifetime, an opaque gateway-minted channel and datagram bytes. Candidate priority,
+	// foundation and pair priority are INFORMATIONAL data (RFC 8445 5.1.2.2), never authority.
+	UdpCandidate: 0xc2,
+	RelayOpened: 0xc3,
+	RelayFrom: 0xc4,
+	RelayRefreshed: 0xc5,
+	RelaySend: 0x42,
+	RelayRefresh: 0x43,
+	RelayOpen: 0x44,
 	// inbound
 	Expose: 0x30,
 	Exposed: 0xb0,
@@ -423,3 +452,323 @@ export function decodeExposureId(payload: Uint8Array): number | null {
 /** Aliases kept so both ends can name the field by its frame or by its value. */
 export const encodeUnexpose = encodeExposureId;
 export const decodeUnexpose = decodeExposureId;
+
+/* ------------------------------------------------------------------------------------------ *
+ * Bounded TURN-like allocation / permission / channel frames and informational ICE candidate
+ * data. These codecs are isomorphic, total (Uint8Array|null / object|null) and build fresh
+ * objects: an unknown JSON key, a wrong byte length or an out-of-range number fails closed.
+ * ------------------------------------------------------------------------------------------ */
+
+export type UdpCandidateType = 'host' | 'srflx' | 'relay' | 'prflx';
+
+/** An ICE candidate is DATA shown to the guest, never an address a gateway decision trusts. */
+export interface UdpCandidate {
+	type: UdpCandidateType;
+	address: string;
+	port: number;
+	family: 4 | 6;
+	/** RFC 8445 5.1.2.2, recomputed by the decoder; informational only. */
+	priority: number;
+	foundation: string;
+	component: number;
+	base?: string;
+	generation?: number;
+}
+
+export interface RelayOpened {
+	/** The gateway-minted relayed endpoint: the parent association's one bound socket. */
+	relay: { address: string; port: number; family: 4 | 6 };
+	channel: number;
+	lifetimeMs: number;
+	expiresAtMs: number;
+	candidates: UdpCandidate[];
+}
+
+export interface RelayFrom {
+	channel: number;
+	address: string;
+	port: number;
+	bytes: Uint8Array;
+}
+
+export interface RelayRefreshed {
+	lifetimeMs: number;
+	expiresAtMs: number;
+}
+
+/** Recommended RFC 8445 5.1.2.2 type preferences, used only to compute informational priorities. */
+const TYPE_PREFERENCE: Record<UdpCandidateType, number> = { host: 126, prflx: 110, srflx: 100, relay: 0 };
+const ICE_LOCAL_PREFERENCE = 65535;
+const FOUNDATION_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+
+export function candidateTypePreference(type: string): number | null {
+	return Object.prototype.hasOwnProperty.call(TYPE_PREFERENCE, type) ? TYPE_PREFERENCE[type as UdpCandidateType] : null;
+}
+
+/** priority = 2^24 * typePreference + 2^8 * localPreference + (256 - componentId). Total. */
+export function candidatePriority(typePreference: number, localPreference: number, componentId: number): number | null {
+	if (!Number.isInteger(typePreference) || typePreference < 0 || typePreference > 126
+		|| !Number.isInteger(localPreference) || localPreference < 0 || localPreference > 65535
+		|| !Number.isInteger(componentId) || componentId < 1 || componentId > 256) return null;
+	return 2 ** 24 * typePreference + 2 ** 8 * localPreference + (256 - componentId);
+}
+
+/** One component and one local candidate per type, so localPreference is fixed at 65535. */
+export function candidatePriorityFor(type: UdpCandidateType, componentId = RELAY_COMPONENT): number | null {
+	const preference = candidateTypePreference(type);
+	return preference === null ? null : candidatePriority(preference, ICE_LOCAL_PREFERENCE, componentId);
+}
+
+/** RFC 8445 6.1.2.3 pair priority exceeds 2^53: computed with BigInt, returned as a DECIMAL STRING. */
+export function pairPriority(controlling: number, controlled: number): string | null {
+	if (!Number.isInteger(controlling) || !Number.isInteger(controlled) || controlling < 1 || controlling > 0xffffffff
+		|| controlled < 1 || controlled > 0xffffffff) return null;
+	const g = BigInt(controlling);
+	const d = BigInt(controlled);
+	const low = g < d ? g : d;
+	const high = g < d ? d : g;
+	return (2n ** 32n * low + 2n * high + (g > d ? 1n : 0n)).toString(10);
+}
+
+/** Pure deterministic FNV-1a foundation of (type, base, transport, server); no ambient machine state. */
+export function candidateFoundation(...parts: string[]): string {
+	let hash = 0x811c9dc5;
+	for (const part of parts) {
+		for (const byte of encoder.encode(part)) {
+			hash ^= byte;
+			hash = Math.imul(hash, 0x01000193) >>> 0;
+		}
+		hash ^= 0xff;
+		hash = Math.imul(hash, 0x01000193) >>> 0;
+	}
+	let out = '';
+	let value = hash;
+	for (let i = 0; i < 8; i++) {
+		out += FOUNDATION_ALPHABET[value & 63];
+		value = Math.floor(value / 64);
+	}
+	return out;
+}
+
+const ASCII_TEXT = /^[\x20-\x7e]*$/;
+
+function asciiText(value: unknown, min: number, max: number): string | null {
+	return typeof value === 'string' && value.length >= min && value.length <= max && ASCII_TEXT.test(value) ? value : null;
+}
+
+function integer(value: unknown, min: number, max: number): number | null {
+	return typeof value === 'number' && Number.isInteger(value) && value >= min && value <= max ? value : null;
+}
+
+/** Strict exact key set with bounded optional keys; JSON.parse never yields getters, but the check is explicit. */
+function exactKeys(value: unknown, required: readonly string[], optional: readonly string[] = []): Record<string, unknown> | null {
+	if (value === null || typeof value !== 'object' || Array.isArray(value)) return null;
+	const raw = value as Record<string, unknown>;
+	const allowed = new Set([...required, ...optional]);
+	for (const key of Object.keys(raw)) if (!allowed.has(key)) return null;
+	for (const key of required) if (!Object.prototype.hasOwnProperty.call(raw, key)) return null;
+	return raw;
+}
+
+/** A pure IPv4/IPv6 literal check: the isomorphic protocol has no node:net. */
+function ipLiteral(text: string): 4 | 6 | null {
+	if (typeof text !== 'string' || text.length < 1 || text.length > 45 || !/^[0-9A-Fa-f:.]+$/.test(text)) return null;
+	const dotted = text.split('.');
+	if (dotted.length === 4) {
+		for (const part of dotted) {
+			if (!/^\d{1,3}$/.test(part) || (part.length > 1 && part.startsWith('0')) || Number(part) > 255) return null;
+		}
+		return 4;
+	}
+	if (!text.includes(':') || text.split('::').length > 2) return null;
+	const halves = text.split('::');
+	const head = halves[0] === '' ? [] : halves[0].split(':');
+	const tail = halves.length === 2 ? (halves[1] === '' ? [] : halves[1].split(':')) : [];
+	const groups = [...head, ...tail];
+	if (halves.length === 1 ? groups.length !== 8 : groups.length >= 8) return null;
+	for (const group of groups) if (!/^[0-9A-Fa-f]{1,4}$/.test(group)) return null;
+	return 6;
+}
+
+function relayChannel(value: unknown): number | null {
+	return integer(value, RELAY_CHANNEL_MIN, RELAY_CHANNEL_MAX);
+}
+
+function strictJson(payload: Uint8Array, cap: number): unknown | null {
+	if (payload.length > cap) return null;
+	try { return JSON.parse(decoder.decode(payload)) as unknown; } catch { return null; }
+}
+
+function encodeStrictObject(value: unknown, cap: number, validate: (bytes: Uint8Array) => unknown | null): Uint8Array | null {
+	let text: string;
+	try { text = JSON.stringify(value); } catch { return null; }
+	const bytes = encoder.encode(text);
+	if (bytes.length > cap || validate(bytes) === null) return null;
+	return bytes;
+}
+
+/** UDP_CANDIDATE payload: strict JSON one UdpCandidate; informational, never authority. */
+export function decodeUdpCandidate(payload: Uint8Array): UdpCandidate | null {
+	if (payload.length > MAX_RELAY_HEAD_BYTES) return null;
+	let value: unknown;
+	try { value = JSON.parse(decoder.decode(payload)); } catch { return null; }
+	const raw = exactKeys(value, ['type', 'address', 'port', 'family', 'priority', 'foundation', 'component'], ['base', 'generation']);
+	if (raw === null) return null;
+	const type = raw.type;
+	const preference = typeof type === 'string' ? candidateTypePreference(type) : null;
+	if (preference === null) return null;
+	const address = asciiText(raw.address, 1, 253);
+	const port = integer(raw.port, 1, 65535);
+	const component = integer(raw.component, 1, 256);
+	const foundation = typeof raw.foundation === 'string' && /^[A-Za-z0-9+/]{1,32}$/.test(raw.foundation) ? raw.foundation : null;
+	const priority = integer(raw.priority, 1, 0xffffffff);
+	const expected = component === null ? null : candidatePriority(preference, ICE_LOCAL_PREFERENCE, component);
+	if (address === null || port === null || component === null || foundation === null
+		|| (raw.family !== 4 && raw.family !== 6) || priority === null || priority !== expected) return null;
+	const out: UdpCandidate = {
+		type: type as UdpCandidateType, address, port, family: raw.family, priority, foundation, component,
+	};
+	if (Object.prototype.hasOwnProperty.call(raw, 'base')) {
+		const base = asciiText(raw.base, 1, 253);
+		if (base === null) return null;
+		out.base = base;
+	}
+	if (Object.prototype.hasOwnProperty.call(raw, 'generation')) {
+		const generation = integer(raw.generation, 0, 65535);
+		if (generation === null) return null;
+		out.generation = generation;
+	}
+	return out;
+}
+
+export function encodeUdpCandidate(candidate: UdpCandidate): Uint8Array | null {
+	return encodeStrictObject(candidate, MAX_RELAY_HEAD_BYTES, decodeUdpCandidate);
+}
+
+/** RELAY_OPEN payload: EXACT 8 bytes, u32 parent stream | u32 lifetime (0 = operator default). */
+export function encodeRelayOpen(parentStream: number, lifetimeMs: number): Uint8Array | null {
+	if (!Number.isInteger(parentStream) || parentStream === 0 || parentStream % 2 !== 0 || parentStream > 0xfffffffe
+		|| !Number.isInteger(lifetimeMs) || lifetimeMs < 0 || lifetimeMs > RELAY_LIFETIME_MAX_MS) return null;
+	const out = new Uint8Array(8);
+	const view = new DataView(out.buffer);
+	view.setUint32(0, parentStream, true);
+	view.setUint32(4, lifetimeMs, true);
+	return out;
+}
+
+export function decodeRelayOpen(payload: Uint8Array): { parentStream: number; lifetimeMs: number } | null {
+	if (payload.length !== 8) return null;
+	const view = new DataView(payload.buffer, payload.byteOffset, payload.byteLength);
+	const parentStream = view.getUint32(0, true);
+	const lifetimeMs = view.getUint32(4, true);
+	if (parentStream === 0 || parentStream % 2 !== 0 || parentStream > 0xfffffffe || lifetimeMs > RELAY_LIFETIME_MAX_MS) return null;
+	return { parentStream, lifetimeMs };
+}
+
+/** RELAY_OPENED payload: strict JSON, gateway-minted endpoint and channel, bounded candidates. */
+export function decodeRelayOpened(payload: Uint8Array): RelayOpened | null {
+	if (payload.length > MAX_RELAY_HEAD_BYTES) return null;
+	let value: unknown;
+	try { value = JSON.parse(decoder.decode(payload)); } catch { return null; }
+	const raw = exactKeys(value, ['relay', 'channel', 'lifetimeMs', 'expiresAtMs', 'candidates']);
+	if (raw === null) return null;
+	const relay = exactKeys(raw.relay, ['address', 'port', 'family']);
+	const address = relay === null ? null : asciiText(relay.address, 1, 45);
+	const family = relay === null ? null : ipLiteral(address ?? '');
+	const port = relay === null ? null : integer(relay.port, 1, 65535);
+	const channel = relayChannel(raw.channel);
+	const lifetimeMs = integer(raw.lifetimeMs, RELAY_LIFETIME_MIN_MS, RELAY_LIFETIME_MAX_MS);
+	const expiresAtMs = integer(raw.expiresAtMs, 1, Number.MAX_SAFE_INTEGER);
+	if (relay === null || address === null || port === null || family === null
+		|| (relay.family !== family) || channel === null || lifetimeMs === null || expiresAtMs === null
+		|| !Array.isArray(raw.candidates) || raw.candidates.length > MAX_RELAY_CANDIDATES) return null;
+	const candidates: UdpCandidate[] = [];
+	for (const value of raw.candidates) {
+		const bytes = encodeStrictObject(value, MAX_RELAY_HEAD_BYTES, decodeUdpCandidate);
+		if (bytes === null) return null;
+		const candidate = decodeUdpCandidate(bytes);
+		if (candidate === null) return null;
+		candidates.push(candidate);
+	}
+	return { relay: { address, port, family }, channel, lifetimeMs, expiresAtMs, candidates };
+}
+
+export function encodeRelayOpened(opened: RelayOpened): Uint8Array | null {
+	return encodeStrictObject(opened, MAX_RELAY_HEAD_BYTES, decodeRelayOpened);
+}
+
+/** RELAY_SEND payload: u16 channel | ONE datagram. No address, port or family is ever carried. */
+export function encodeRelaySend(channel: number, bytes: Uint8Array, maxFrame = 65536): Uint8Array | null {
+	if (relayChannel(channel) === null || !Number.isInteger(maxFrame) || maxFrame < 3
+		|| bytes.length < 1 || 2 + bytes.length > maxFrame) return null;
+	const out = new Uint8Array(2 + bytes.length);
+	new DataView(out.buffer).setUint16(0, channel, true);
+	out.set(bytes, 2);
+	return out;
+}
+
+export function decodeRelaySend(payload: Uint8Array, maxFrame = 65536): { channel: number; bytes: Uint8Array } | null {
+	if (payload.length < 3 || payload.length > maxFrame || !Number.isInteger(maxFrame)) return null;
+	const channel = new DataView(payload.buffer, payload.byteOffset, payload.byteLength).getUint16(0, true);
+	const bytes = payload.subarray(2);
+	if (relayChannel(channel) === null || bytes.length < 1 || 2 + bytes.length > maxFrame) return null;
+	return { channel, bytes };
+}
+
+/** RELAY_FROM payload: u16 channel | u16 peer port | u8 address length | ASCII address | datagram. */
+export function encodeRelayFrom(channel: number, address: string, port: number, bytes: Uint8Array, maxFrame = 65536): Uint8Array | null {
+	if (relayChannel(channel) === null || !Number.isInteger(port) || port < 1 || port > 65535
+		|| !Number.isInteger(maxFrame) || !ASCII_TEXT.test(address) || address.length < 1 || address.length > 253) return null;
+	const name = encoder.encode(address);
+	if (name.length > 253 || 5 + name.length + bytes.length > maxFrame) return null;
+	const out = new Uint8Array(5 + name.length + bytes.length);
+	const view = new DataView(out.buffer);
+	view.setUint16(0, channel, true);
+	view.setUint16(2, port, true);
+	out[4] = name.length;
+	out.set(name, 5);
+	out.set(bytes, 5 + name.length);
+	return out;
+}
+
+export function decodeRelayFrom(payload: Uint8Array, maxFrame = 65536): RelayFrom | null {
+	if (payload.length < 6 || payload.length > maxFrame || !Number.isInteger(maxFrame)) return null;
+	const view = new DataView(payload.buffer, payload.byteOffset, payload.byteLength);
+	const channel = view.getUint16(0, true);
+	const port = view.getUint16(2, true);
+	const length = payload[4];
+	if (relayChannel(channel) === null || port < 1 || port > 65535
+		|| length < 1 || length > 253 || 5 + length > payload.length) return null;
+	const name = payload.subarray(5, 5 + length);
+	for (const byte of name) if (byte < 0x20 || byte > 0x7e) return null;
+	return { channel, port, address: decoder.decode(name), bytes: payload.subarray(5 + length) };
+}
+
+/** RELAY_REFRESH / RELAY_REFRESHED: exact 4 bytes in, strict 2-key JSON out. */
+export function encodeRelayRefresh(lifetimeMs: number): Uint8Array | null {
+	if (!Number.isInteger(lifetimeMs) || lifetimeMs < 0 || lifetimeMs > RELAY_LIFETIME_MAX_MS) return null;
+	const out = new Uint8Array(4);
+	new DataView(out.buffer).setUint32(0, lifetimeMs, true);
+	return out;
+}
+
+export function decodeRelayRefresh(payload: Uint8Array): { lifetimeMs: number } | null {
+	if (payload.length !== 4) return null;
+	const lifetimeMs = new DataView(payload.buffer, payload.byteOffset, payload.byteLength).getUint32(0, true);
+	return lifetimeMs > RELAY_LIFETIME_MAX_MS ? null : { lifetimeMs };
+}
+
+export function decodeRelayRefreshed(payload: Uint8Array): RelayRefreshed | null {
+	const value = strictJson(payload, MAX_RELAY_HEAD_BYTES);
+	if (value === null) return null;
+	const raw = exactKeys(value, ['lifetimeMs', 'expiresAtMs']);
+	if (raw === null) return null;
+	const lifetimeMs = integer(raw.lifetimeMs, RELAY_LIFETIME_MIN_MS, RELAY_LIFETIME_MAX_MS);
+	const expiresAtMs = integer(raw.expiresAtMs, 1, Number.MAX_SAFE_INTEGER);
+	if (lifetimeMs === null || expiresAtMs === null) return null;
+	return { lifetimeMs, expiresAtMs };
+}
+
+export function encodeRelayRefreshed(refreshed: RelayRefreshed): Uint8Array | null {
+	return encodeStrictObject(refreshed, MAX_RELAY_HEAD_BYTES, decodeRelayRefreshed);
+}

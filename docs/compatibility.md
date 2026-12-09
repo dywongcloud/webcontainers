@@ -27,11 +27,19 @@ These are the compatibility swarm's measured case counts, supplied with the docu
 
 An additional arbitrary-package corpus of **349 real npm packages** was measured against host Node 24.15 on the same scripts with stdout, stderr and exit code captured on both sides: **318 of 349 entries (91.1%)** were byte-identical, eight more failed identically on both sides with only the printed root differing, and seven more differed only in the wording QuickJS and V8 use for one `TypeError`. Sixteen entries really diverged (the `parse5` ESM path, `events.addAbortListener`, `graceful-fs` re-exports, `jsonpath`, `string-width`/`wrap-ansi` interop, and a handful of differing export surfaces). See the corpus section of the [archive](reference/compatibility-notes.md) for the full breakdown.
 
+The >=95 percent finish line is **not met**: `docs/reference/compatibility-notes.md:2039-2043`
+derives it as PASS on at least 95% of entries that are not native-dependent, against the archived
+349-entry measurement. 318 of 349 were byte-identical (91.1%); setting aside the eight
+root-path-only and seven TypeError-wording-only families gives 326 of 349 (93.4%). No checked-in
+corpus manifest, per-entry exercise scripts or host/guest triples exist in this tree, so the
+number is a historical measurement, not a reproducible CI gate. Building that gate requires the
+corpus artifacts and at least 14 further byte-identical entries.
+
 Known softer edges are recorded rather than hidden: `node:util` exposes 22 of the host's 35 names in that measurement, `fs.glob`/`globSync` are absent, and the `vm` `timeout` is enforced for JavaScript loops but not for time inside a native built-in. The `owc-published-tree-typescript-errors` row in the project's PRD ledger records six `tsc --noEmit` errors on a fresh export of `packages/core` (TypeScript 5.6.3); that row is closed with the fix published on `origin/main`, so a fresh export typechecks with exit 0.
 
-## CI is unverified
+## CI is bounded, not a corpus re-measurement
 
-**There is no `.github/workflows` directory on `origin/main`**, so no CI job builds, tests or re-measures any of the above. Every number on this page comes from live differential measurements recorded by the compatibility swarm and in the archived notes, not from a green CI badge. Treat them as a snapshot of the tree they were measured on. The repository root's `test` script is `"echo \"Error: no test specified\" && exit 1"`.
+W27 added `.github/workflows/owc-uplink-gate.yml`, whose one job runs dependency-free generated-protocol and witness-ledger checks on pushes to `main`; green Actions runs are recorded in `docs/VALIDATION_WITNESSES.md` W27. That job does NOT build or re-measure the differential corpus below. Every number on this page comes from live differential measurements recorded by the compatibility swarm and in the archived notes, not from a corpus CI badge. Treat them as a snapshot of the tree they were measured on. The repository root's `test` script is `"echo \"Error: no test specified\" && exit 1"`.
 
 ## Reading the numbers
 

@@ -7,9 +7,11 @@
  * through the gateway's policy-judged UDP association. Raw datagrams (dht-rpc)
  * go straight to the UDXSocket 'message' event. Per-stream seq/ack/remoteSeq/
  * rwnd drive DATA, pure ACK/SACK, END, DESTROY, HEARTBEAT and MESSAGE, with an
- * ack-driven `_onack` and a bounded out-of-order queue. NOT implemented: BBR
- * congestion control, retransmission, in-band checksums, MTU probing, path
- * migration or relaying; see the witness ceilings.
+ * ack-driven `_onack` and a bounded out-of-order queue. A relay_to stream forwards
+ * the inbound datagram byte-for-byte with only the destination id rewritten, as
+ * libudx `relay_packet` does. NOT implemented: BBR congestion control,
+ * retransmission, in-band checksums, MTU probing, path migration, relay
+ * keepalive timers; reciprocal relay pairs ARE implemented (blind-relay's two-stream pair), with seq and DESTROY parity bounded to the forwarded datagram; see the witness ceilings.
  *
  * Callback receivers: the native binding keeps a persistent reference to the
  * `ctx` passed at init and calls each callback with that object as `this`. Every
@@ -27,6 +29,7 @@ import {
 } from './constants';
 import {
     DEFAULT_RWND_MAX,
+    HEADER_SIZE,
     MAX_DATA_PAYLOAD,
     MAX_FRAME_PAYLOAD,
     MAX_SACK_PAIRS,
@@ -67,6 +70,8 @@ export type BindingFunction = (...args: unknown[]) => unknown;
 const MAX_OUT_OF_ORDER = 64;
 const MAX_ACK_SCAN = 4096;
 const MAX_HEARTBEATS = 8;
+/** Bound on the relay_to chain walked when refusing cycles (native uses a cirbuf). */
+const MAX_RELAY_CHAIN = 64;
 /** Opaque scratch space for lib/stream.js's write request allocator, NOT the wire header size. */
 const WRITE_HANDLE_SIZE = 32;
 
@@ -178,7 +183,10 @@ export function createFunctions(host: NapiHost): Record<string, BindingFunction>
     function sendPacket(stream: StreamState, seq: number, type: number, payload: Uint8Array, sacks: readonly SackRange[] = []): boolean {
         const socket = stream.socket;
         if (socket === null || stream.closed) return false;
-        if (payload.byteLength > MAX_FRAME_PAYLOAD || sacks.length * 8 > 255) return false;
+        /* Native send_ack emits SACK-only ACKs with data_offset = 0 and up to UDX_MAX_SACKS
+           (50) pairs; the u8 data_offset bound of 255 applies only to packets carrying data. */
+        const sacksOnly = payload.byteLength === 0 && (type & (TYPE_DATA | TYPE_END | TYPE_MSG)) === 0;
+        if (payload.byteLength > MAX_FRAME_PAYLOAD || (!sacksOnly && sacks.length * 8 > 255)) return false;
         const bytes = buildPacket({
             type: sacks.length > 0 ? type | TYPE_SACK : type,
             destination: stream.remoteId,
@@ -210,7 +218,7 @@ export function createFunctions(host: NapiHost): Record<string, BindingFunction>
 
     /** A pure ACK (or a SACK-only ACK), exactly what native send_ack() emits. */
     function sendAck(stream: StreamState): void {
-        if (stream.closed || stream.socket === null) return;
+        if (stream.closed || stream.socket === null || stream.relayTo !== null) return;
         sendPacket(stream, stream.seq, 0, new Uint8Array(0), sackRanges(stream));
     }
 
@@ -292,6 +300,12 @@ export function createFunctions(host: NapiHost): Record<string, BindingFunction>
     function closeStream(stream: StreamState, err: number | Error): void {
         if (stream.closed) return;
         stream.closed = true;
+        /* libudx close_stream clears stream->relay_to and sets relay_to = NULL on
+           every stream in destination->relaying_streams before destroying them. */
+        stream.relayTo = null;
+        for (const other of stream.udx.streamsById.values()) {
+            if (other.relayTo === stream) other.relayTo = null;
+        }
         /* native clear_outgoing_packets() cancels outstanding writes; do the same
            so lib/stream.js frees its write requests and flush() settles. */
         for (const rid of [...stream.pending.keys()]) {
@@ -412,12 +426,41 @@ export function createFunctions(host: NapiHost): Record<string, BindingFunction>
         }
     }
 
-    function deliverFrame(socket: SocketState, frame: Frame, address: string, port: number, family: number): void {
+    /**
+     * libudx process_packet (:1750) calls relay_packet (:1598-1634) before any
+     * ack or data handling. relay_packet rewrites ONLY the header's remote_id
+     * (bytes 4..7, `uint32_t *h; h[1] = ...relay->remote_id`) and sends the same
+     * datagram from relay->socket to relay->remote_addr. seq, ack, rwnd,
+     * data_offset, the SACK extension and the payload stay byte-identical; the
+     * relaying stream's ack is not advanced and no ACK is emitted. Like libudx's
+     * relay_packet, its outbound packet seq is raised to the forwarded seq.
+     */
+    function forwardRelay(stream: StreamState, frame: Frame, bytes: Uint8Array): void {
+        const relay = stream.relayTo;
+        if (relay === null) return;
+        if (frame.length > MAX_FRAME_PAYLOAD || bytes.byteLength > HEADER_SIZE + MAX_FRAME_PAYLOAD) {
+            closeStream(stream, frameTooLarge());
+            return;
+        }
+        if (relay.closed || relay.socket === null || relay.socket.closed) return;
+        if (seqCompare(frame.seq, stream.seq) > 0) stream.seq = frame.seq;
+        const forwarded = bytes.slice();
+        new DataView(forwarded.buffer).setUint32(4, relay.remoteId >>> 0, true);
+        sendDatagram(relay.socket, relay.remoteHost || '127.0.0.1', relay.remotePort, forwarded);
+        if ((frame.type & TYPE_CLOSE) !== 0) closeStream(stream, 0);
+    }
+
+    function deliverFrame(socket: SocketState, frame: Frame, bytes: Uint8Array, address: string, port: number, family: number): void {
         const udx = socket.udx;
         /* native process_packet: `udx_stream_entry_get(udx, local_id)` where
            local_id is the header's remote_id. There is no source id to check. */
         const stream = udx.streamsById.get(frame.destination);
         if (stream === undefined || stream.closed) return;
+        if (stream.relayTo !== null) {
+            /* Before the socket/sender identity checks, as native does. */
+            forwardRelay(stream, frame, bytes);
+            return;
+        }
         if (stream.socket === null) {
             if (!adoptBeforeConnect(stream, socket, frame, address, port, family)) return;
         } else if (stream.socket !== socket) {
@@ -485,7 +528,7 @@ export function createFunctions(host: NapiHost): Record<string, BindingFunction>
         try {
             if (isFramed(bytes)) {
                 const frame = decodeFrame(bytes);
-                if (frame !== null) deliverFrame(socket, frame, from, port, family);
+                if (frame !== null) deliverFrame(socket, frame, bytes, from, port, family);
                 return;
             }
             const udx = socket.udx;
@@ -652,6 +695,7 @@ export function createFunctions(host: NapiHost): Record<string, BindingFunction>
                 ackScheduled: false,
                 heartbeatScheduled: false,
                 associated: false,
+                relayTo: null,
                 closed: false,
                 timers: new Deferred(),
             };
@@ -701,8 +745,25 @@ export function createFunctions(host: NapiHost): Record<string, BindingFunction>
             stream.timers.later(() => stream.cb.onremotechanged.call(stream.ctx));
         },
 
-        udx_napi_stream_relay_to() {
-            /* Relaying is not on the witnessed direct path; bounded no-op. */
+        udx_napi_stream_relay_to(streamHandle, destinationHandle) {
+            const stream = streamState(streamHandle);
+            const destination = streamState(destinationHandle);
+            if (stream === null || destination === null) return 0;
+            /* libudx udx_stream_relay_to (:2820-2831) refuses a stream that is
+               already relaying and a closed destination. Self-relay and chains
+               longer than a reciprocal pair are refused so a forwarded datagram
+               cannot loop; blind-relay/index.js:307 pairs exactly two streams
+               (A -> B and B -> A), which is the one cycle that is allowed. */
+            if (stream === destination || stream.closed || destination.closed || stream.relayTo !== null) return 0;
+            if (destination.relayTo !== stream) {
+                let at: StreamState | null = destination;
+                for (let n = 0; at !== null && n < MAX_RELAY_CHAIN; n++) {
+                    if (at === stream || at.closed) return 0;
+                    at = at.relayTo;
+                }
+                if (at !== null) return 0;
+            }
+            stream.relayTo = destination;
             return 0;
         },
 

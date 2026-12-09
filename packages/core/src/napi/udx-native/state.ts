@@ -168,6 +168,8 @@ export interface StreamState {
     heartbeatScheduled: boolean;
     /** True once connect() or change_remote() chose the association explicitly. */
     associated: boolean;
+    /** The stream udx_napi_stream_relay_to() forwards inbound datagrams to (libudx relay_to). */
+    relayTo: StreamState | null;
     /** True once _onclose has been scheduled: it fires exactly once. */
     closed: boolean;
     timers: Deferred;

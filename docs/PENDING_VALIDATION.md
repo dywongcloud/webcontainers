@@ -9,7 +9,7 @@ no-reload witness for a gateway-ONLY restart: its page origin is a harness-only 
 it does NOT cover restarting the published Vite plugin. W2's browser runs used a stale worker
 bundle through two wrong workspace links; W9 is the corrected-bundle re-run to cite.
 
-Witnesses: W1 `node scripts/check-uplink-gate.mjs` (35 suites from W27, default offline; W13 quotes the earlier 22-suite and W17 the 24-suite stdout verbatim; one `OWC_LIVE=1` run of the 22-suite gate was green on this host but its stdout is NOT quoted in this ledger);
+Witnesses: W1 `node scripts/check-uplink-gate.mjs` (38 suites from W28, default offline; W13 quotes the earlier 22-suite and W17 the 24-suite stdout verbatim; one `OWC_LIVE=1` run of the 22-suite gate was green on this host but its stdout is NOT quoted in this ledger);
 W2 real Chrome on :5173 (PG_OK, REDIS_OK, DENIED, TLS_OK, REST_OK, EXPOSE :3000, host-side 200, /info 421; pre-link-correction bundle);
 W3 `check-container-bridge.mts` (container.expose + gateway restart with a new token in a Node-hosted container);
 W4 `tsc --noEmit` for gateway, core, api, playground app and playground node;
@@ -36,6 +36,7 @@ W24 remote peer: `check-remote-peer.mts` (23 checks), native UDX wire + libsodiu
 W25 public simulation: `check-public-hyperswarm.mts` (33 checks), gateway STUN reflexive discovery, IPv6 UDP6 association, public-bootstrap DNS alias, three native peers, reverse proxy, and the orient swarm `wf_c06e3214-3b8`.
 W26 live internet: bounded public STUN/DNS/bootstrap test (`live-3.log`), named-STUN resolution fix with an offline regression (`check-public-hyperswarm.mts` 34 checks), and the W26 live-test ceilings.
 W27 ceilings: bounded public-DHT rendezvous attempt (`rendezvous-1.log`, no connection event), real CI run `48223982876` with the `.github/workflows/owc-uplink-gate.yml` workflow, headful Chrome `:5173` page witness, and exact held-item causes.
+W28 primitives: `check-gateway-relay.mts` (58 checks), `check-ipv6-udx.mts` (26 checks), `check-uplink-ice.mts`, `udx_napi_stream_relay_to` native-id rewrite, TURN-like relay frames, informational ICE checklist, and the recursive swarm `wf_1f6bab42-beb` (3/3 REFUTED at revision level).
 
 ## Changed files
 
@@ -345,6 +346,30 @@ whole-tree `check-staged-secrets.mjs` certification against `17d750a` passes on 
 - `docs/known-limitations.md` | close-remaining-end-to-end-public-peer-and-infrastructure-ceilin | W27 held dimensions
 - `.github/workflows/owc-uplink-gate.yml` | close-remaining-end-to-end-public-peer-and-infrastructure-ceilin | W27 real CI workflow (run 48223982876)
 - `scripts/check-ledger-shape.mjs` | close-remaining-end-to-end-public-peer-and-infrastructure-ceilin | W27 dependency-free CI check
+
+## W28 primitives files (finish-all-held-aaa-items)
+
+- `AGENTS.md` | finish-all-held-aaa-items | W28 (38-suite / W9-W28 pointers)
+- `docs/PENDING_VALIDATION.md` | finish-all-held-aaa-items | W1/W28 witness lines + ledger
+- `docs/VALIDATION_WITNESSES.md` | finish-all-held-aaa-items | W28 verbatim witnesses + complete gate stdout + ceilings
+- `docs/compatibility.md` | finish-all-held-aaa-items | W28 scoped CI prose + corpus criterion
+- `docs/known-limitations.md` | finish-all-held-aaa-items | W28 held dimensions
+- `docs/workflows.md` | finish-all-held-aaa-items | W28 swarm/panel record
+- `packages/gateway/src/protocol.ts` | finish-all-held-aaa-items | W28 relay/candidate codecs
+- `packages/gateway/src/relay.ts` | finish-all-held-aaa-items | W28 RelayPermissions + RelayStream
+- `packages/gateway/src/server.ts` | finish-all-held-aaa-items | W28 dispatch/features/limits
+- `packages/gateway/src/udp.ts` | finish-all-held-aaa-items | W28 setRelaySink
+- `packages/gateway/scripts/check-gateway-relay.mts` | finish-all-held-aaa-items | W28 (59 checks incl. GatewayClient channel churn)
+- `packages/core/src/network/uplink/protocol.ts` | finish-all-held-aaa-items | W28 generated protocol copy
+- `packages/core/src/network/uplink/client.ts` | finish-all-held-aaa-items | W28 GatewayClient.relay
+- `packages/core/src/network/uplink/types.ts` | finish-all-held-aaa-items | W28 Uplink.relay
+- `packages/core/src/network/uplink/ice.ts` | finish-all-held-aaa-items | W28 informational ICE checklist
+- `packages/core/scripts/check-uplink-ice.mts` | finish-all-held-aaa-items | W28 ICE checklist suite (37 checks)
+- `packages/core/scripts/check-ipv6-udx.mts` | finish-all-held-aaa-items | W28 (27 checks incl. outbound 32-pair SACK ACK)
+- `packages/core/src/napi/udx-native/runtime.ts` | finish-all-held-aaa-items | W28 relay_to + forwardRelay
+- `packages/core/src/napi/udx-native/state.ts` | finish-all-held-aaa-items | W28 StreamState.relayTo
+- `packages/core/src/process/executors/node/runtime/guest/modules/napi-udx-native.ts` | finish-all-held-aaa-items | W28 regenerated shim
+- `packages/core/scripts/check-uplink-gate.mjs` | finish-all-held-aaa-items | W28 (38 suites, floors 59/37/27)
 
 ## Out of reach (held, not rows)
 

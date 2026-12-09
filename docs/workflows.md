@@ -196,7 +196,25 @@ public bootstrap literal from inside the guest. `PUBLIC_PING=OK`, `PING_FROM_MAT
 offline regression in `check-public-hyperswarm.mts` (floor 34). No agent-swarm workflow was
 launched for this verification task; the W25 orient/panel records above are unchanged.
 
+## W28 run record
+
+`wf_1f6bab42-beb` ran a recursive-style swarm (7 orient lanes, 3 designs, 3 judges, 3 adversarial
+refuters, critic; 17 agents) on published `3c8f9be`. All three refuters REFUTED the winning
+DESIGN_A, killing the "finish all seven items" revision claim; the critic ranked a bounded offline
+ordering of primitives as the narrowest honest increment and resolved the `0x41` frame-byte
+collision by moving `RelayOpen` to `0x44`. The main thread implemented that slice with two
+disjoint agent lanes. Final panel `wf_016eeac5-4af` (three adversarial refuters -- wire, shim, ceilings -- and a judge)
+returned 3/3 REFUTED and `survives=false`, so the revision-level "finish all seven" claim stays KILLED;
+the narrowest publishable claim is the bounded offline primitives above. Its six must-fixes are closed on
+this tree: the cumulative `GatewayClient` channel cap is now `MAX_RELAY_CHANNELS=64` with the gateway's
+live-eviction/monotone-mint semantics documented (`client.ts:1063-1071`); the ICE pair foundation is a
+bounded FNV hash with a 32-char regression check and the gather/priority wording is scoped; the shipped
+outbound SACK-only ACK bound now admits 32..50 pairs, witnessed below; `forwardRelay` advances `seq` with
+`seqCompare` and closes on `TYPE_CLOSE`, matching the narrowed libudx parity comment; the shipping
+placeholders and floors are filled; and the unwitnessed modalities are recorded as held ceilings below.
+
 ## Claim ceiling
+
 
 
 
