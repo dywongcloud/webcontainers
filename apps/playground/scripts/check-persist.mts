@@ -4,7 +4,7 @@
  */
 import { isBulk, needsPackages, restartDirectory, restartLine, withInstall } from "../src/persist/restartLine.ts";
 import { samePorts } from "../src/persist/samePorts.ts";
-import { editorDiff } from "../src/persist/editor.ts";
+import { commitSave, editorDiff } from "../src/persist/editor.ts";
 
 let failed = 0;
 function same(name: string, got: unknown, want: unknown): void {
@@ -91,6 +91,14 @@ same("clearing all editor content is savable", editorDiff("", "old body"), { con
 same("identical content is clean", editorDiff("old body", "old body"), { content: "old body", dirty: false });
 same("undefined is no editor change", editorDiff(undefined, "old body"), null);
 same("a real edit is dirty", editorDiff("new body", "old body"), { content: "new body", dirty: true });
+
+// an async container write that rejects must NOT apply the saved state (setIsDirty(false) used to run in try/catch)
+let applied = 0;
+let failedSaves = 0;
+await commitSave(() => Promise.resolve(), () => { applied++; }, () => { failedSaves++; });
+same("a settled write applies the saved state", [applied, failedSaves], [1, 0]);
+await commitSave(() => Promise.reject(new Error("ENOSPC")), () => { applied++; }, () => { failedSaves++; });
+same("a rejected write keeps the dirty state and reports the failure", [applied, failedSaves], [1, 1]);
 
 console.log(failed === 0 ? "\nall checks passed" : `\n${failed} check(s) failed`);
 process.exit(failed === 0 ? 0 : 1);

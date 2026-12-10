@@ -13,7 +13,7 @@ import { usePersistence } from "./hooks/usePersistence";
 import type { SnapshotMeta, SnapshotServer } from "./persist/snapshot";
 import { needsPackages, restartDirectory, restartLine, withInstall } from "./persist/restartLine";
 import { previewUrl, setPreviewPorts, startPreviewGateway } from "./preview/gateway";
-import { editorDiff } from './persist/editor.ts';
+import { commitSave, editorDiff } from './persist/editor.ts';
 
 export default function App() {
 	const { ready: containerReady, container, servers, gatewayEnabled, exposures, exposePort } = useContainer();
@@ -86,19 +86,21 @@ export default function App() {
 		if (!currentFile || !isDirty) return;
 
 		setIsSaving(true);
-		try {
-			container?.writeFile(currentFile, currentEditorContent);
-			setFileContent(currentEditorContent);
-			setIsDirty(false);
-
-			// Visual feedback for save success
-			setTimeout(() => {
+		void commitSave(
+			() => container
+				? container.writeFile(currentFile, currentEditorContent)
+				: Promise.reject(new Error('the container is not ready')),
+			() => {
+				setFileContent(currentEditorContent);
+				setIsDirty(false);
+				// Visual feedback for save success
+				setTimeout(() => setIsSaving(false), 500);
+			},
+			(error: unknown) => {
+				console.error('Failed to save:', error);
 				setIsSaving(false);
-			}, 500);
-		} catch (error) {
-			console.error("Failed to save:", error);
-			setIsSaving(false);
-		}
+			}
+		);
 	}, [currentFile, currentEditorContent, isDirty]);
 
 	// Add keyboard shortcut for save

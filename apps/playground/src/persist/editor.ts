@@ -12,3 +12,20 @@ export interface EditorDiff {
 export function editorDiff(value: string | undefined, fileContent: string): EditorDiff | null {
 	return value === undefined ? null : { content: value, dirty: value !== fileContent };
 }
+
+/**
+ * A container write is async: a bare try/catch around an unawaited writeFile clears the editor's
+ * dirty flag even when the write REJECTS. Only a settled write may apply the saved state.
+ */
+export async function commitSave(
+	write: () => Promise<void>,
+	apply: () => void,
+	fail: (error: unknown) => void
+): Promise<void> {
+	try {
+		await write();
+		apply();
+	} catch (error) {
+		fail(error);
+	}
+}

@@ -424,7 +424,7 @@ whole-tree `check-staged-secrets.mjs` certification against `17d750a` passes on 
 - `apps/playground/src/hooks/useContainer.ts` | finish-all-held-aaa-items | W33 samePorts state updater
 - `apps/playground/src/persist/editor.ts` | finish-all-held-aaa-items | W33 empty-editor diff
 - `apps/playground/src/App.tsx` | finish-all-held-aaa-items | W33 editorDiff handleEditorChange
-- `apps/playground/scripts/check-persist.mts` | finish-all-held-aaa-items | W33 (55 PASS lines incl. samePorts/editorDiff)
+- `apps/playground/scripts/check-persist.mts` | finish-all-held-aaa-items | W33 (57 PASS lines incl. samePorts/editorDiff/commitSave)
 - `packages/core/scripts/check-next-runtime.mts` | finish-all-held-aaa-items | W33 load-independent strict-scan check (53) | (53 checks)
 
 - `packages/gateway/scripts/check-gateway.mts` | finish-all-held-aaa-items | W33 floor parity (202 checks)

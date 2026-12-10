@@ -2001,12 +2001,14 @@ answers the same ports, so React's Object.is bailout removes the once-a-second r
 the empty string is savable (`if (!value)` used to drop it); (3) the strict-mode scan check in
 `check-next-runtime.mts` no longer asserts a load-sensitive `scanMs < 250`, but a one-pass
 source-structure assertion plus 4000- and 8000-mark answers. Ten pure-helper cases were added to
-`apps/playground/scripts/check-persist.mts`, whose floor is now 55 PASS lines; `check-types`
-is clean.
+`apps/playground/scripts/check-persist.mts`, whose floor is now 57 PASS lines; `check-types`
+is clean. The snappy panel also found that `handleSave` did not await the async container write;
+`commitSave` applies saved state only after a settled write, witnessed by two rejection cases.
 
-Verbatim witness lines: `check-persist.mts` 55/55 (`60 identical active-server polls cause no
+Verbatim witness lines: `check-persist.mts` 57/57 (`60 identical active-server polls cause no
 state update`, `one changed port is exactly one new state value`, `clearing all editor content is
-savable`, `undefined is no editor change`, `all checks passed`); `check-next-runtime.mts` 53/53
+savable`, `undefined is no editor change`, `a rejected write keeps the dirty state and reports the failure`,
+`all checks passed`); `check-next-runtime.mts` 53/53
 (`strict scan: 4000 and 8000 /***/ marks are answered in one linear pass -- loops=1
 chars=1011 bigger=56097`, `ALL CHECKS PASSED`); `check-child-ipc-advanced.mts` 10/10 on the
 unchanged runtime (`VERDICT ADVANCED_IPC_PARITY_GREEN`). Gate: 40 suites, advanced-IPC floor 15, next-runtime floor 53 unchanged.
@@ -2025,7 +2027,7 @@ annotated: `35 declared floors match ledger counts (0 rows unannotated)`.
 
 Verbatim 15-check lines: `CHECKS 15 / 15 passed`,
 `VERDICT ADVANCED_IPC_PARITY_GREEN`,
-`guest advanced IPC agrees with the host baseline field for field -- host={"keys":"name,shared1,shared2,arr,map,set,self,tagged,arrExtras,forward,bigKey,sparse,invalidDate,negZero,__proto__","same":true,"arrCycle":true,"arrBack":true,"mapCycle":true,"setCycle":true,"setBack":true,"shared":true,"hasProto":true,"protoIsDefault":true,"protoMarker":7,"taggedCycle":true,"taggedKey":"#","taggedKeys":"$t,tag,self","taggedDefault":true,"arrExtraShared":true,"arrExtraRoot":true,"arrExtraSelf":true,"arrExtraProto":true,"arrExtraDefault":true,"arrExtraMarker":9,"forwardSame":true,"forwardZ":1,"bigKey":"KEEP","bigKeyKeys":"0,4294967296","sparseHole":true,"sparseLength":3,"sparseOne":7,"invalidDate":true,"negZero":true} host={"keys":"name,shared1,shared2,arr,map,set,self,tagged,arrExtras,forward,bigKey,sparse,invalidDate,negZero,__proto__","same":true,"arrCycle":true,"arrBack":true,"mapCycle":true,"setCycle":true,"setBack":true,"shared":true,"hasProto":true,"protoIsDefault":true,"protoMarker":7,"taggedCycle":true,"taggedKey":"#","taggedKeys":"$t,tag,self","taggedDefault":true,"arrExtraShared":true,"arrExtraRoot":true,"arrExtraSelf":true,"arrExtraProto":true,"arrExtraDefault":true,"arrExtraMarker":9,"forwardSame":true,"forwardZ":1,"bigKey":"KEEP","bigKeyKeys":"0,4294967296","sparseHole":true,"sparseLength":3,"sparseOne":7,"invalidDate":true,"negZero":true} guest={"keys":"name,shared1,shared2,arr,map,set,self,tagged,arrExtras,forward,bigKey,sparse,invalidDate,negZero,__proto__","same":true,"arrCycle":true,"arrBack":true,"mapCycle":true,"setCycle":true,"setBack":true,"shared":true,"hasProto":true,"protoIsDefault":true,"protoMarker":7,"taggedCycle":true,"taggedKey":"#","taggedKeys":"$t,tag,self","taggedDefault":true,"arrExtraShared":true,"arrExtraRoot":true,"arrExtraSelf":true,"arrExtraProto":true,"arrExtraDefault":true,"arrExtraMarker":9,"forwardSame":true,"forwardZ":1,"bigKey":"KEEP","bigKeyKeys":"0,4294967296","sparseHole":true,"sparseLength":3,"sparseOne":7,"invalidDate":true,"negZero":true}`,
+`guest advanced IPC agrees with the host baseline field for field -- host={"keys":"name,shared1,shared2,arr,map,set,self,tagged,arrExtras,forward,bigKey,sparse,invalidDate,negZero,__proto__","same":true,"arrCycle":true,"arrBack":true,"mapCycle":true,"setCycle":true,"setBack":true,"shared":true,"hasProto":true,"protoIsDefault":true,"protoMarker":7,"taggedCycle":true,"taggedKey":"#","taggedKeys":"$t,tag,self","taggedDefault":true,"arrExtraShared":true,"arrExtraRoot":true,"arrExtraSelf":true,"arrExtraProto":true,"arrExtraDefault":true,"arrExtraMarker":9,"forwardSame":true,"forwardZ":1,"bigKey":"KEEP","bigKeyKeys":"0,4294967296","sparseHole":true,"sparseLength":3,"sparseOne":7,"invalidDate":true,"negZero":true} guest={"keys":"name,shared1,shared2,arr,map,set,self,tagged,arrExtras,forward,bigKey,sparse,invalidDate,negZero,__proto__","same":true,"arrCycle":true,"arrBack":true,"mapCycle":true,"setCycle":true,"setBack":true,"shared":true,"hasProto":true,"protoIsDefault":true,"protoMarker":7,"taggedCycle":true,"taggedKey":"#","taggedKeys":"$t,tag,self","taggedDefault":true,"arrExtraShared":true,"arrExtraRoot":true,"arrExtraSelf":true,"arrExtraProto":true,"arrExtraDefault":true,"arrExtraMarker":9,"forwardSame":true,"forwardZ":1,"bigKey":"KEEP","bigKeyKeys":"0,4294967296","sparseHole":true,"sparseLength":3,"sparseOne":7,"invalidDate":true,"negZero":true}`
 `guest forward # reference resolves to the object defined later in the frame -- same=true z=1`,
 `guest oversized numeric own array key survives the canonical-index bound -- key=KEEP keys=0,4294967296`,
 `guest sparse array keeps its holes, length and present index -- hole=true length=3 one=7`,
