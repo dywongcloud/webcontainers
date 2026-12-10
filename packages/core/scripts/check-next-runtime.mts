@@ -231,10 +231,19 @@ export default function L() { return a.className + b.variable; }`).replace(/\\"/
     //     regular expression it replaced took 115 ms for 22 marks and doubled with every two more.
     const wrapper = '(function (exports, require, module, __filename, __dirname) {';
     const marks = wrapper + '/******/ (() => {\n' + '/***/ \n'.repeat(4000) + 'var x = 1;\n})();})';
-    const t0 = performance.now();
+    const bigger = wrapper + '/******/ (() => {\n' + '/***/ \n'.repeat(8000) + 'var x = 1;\n})();})';
     const marksOpen = opensStrict(marks);
-    const scanMs = performance.now() - t0;
-    check('strict scan: 4000 `/***/` marks are answered in linear time', !marksOpen && scanMs < 250, scanMs.toFixed(1) + ' ms');
+    /* Load-independent: the answer must come from ONE linear pass over the body (one loop,
+       bounded indexOf/startsWith/charCodeAt, no regex or nested scan), not a wall-clock bound. */
+    const lowering = readFileSync(new URL('../src/process/executors/node/runtime/async-lowering.ts', import.meta.url), 'utf8');
+    const opener = lowering.slice(lowering.indexOf('export function opensStrict(script: string): boolean {'),
+        lowering.indexOf('const ASYNC_WORD'));
+    const loops = (opener.match(/\bwhile\s*\(|\bfor\s*\(/g) || []).length;
+    check('strict scan: 4000 and 8000 `/***/` marks are answered in one linear pass',
+        !marksOpen && !opensStrict(bigger) && loops === 1
+        && opener.includes('charCodeAt(') && opener.includes('indexOf(') && opener.includes('startsWith(')
+        && !/\.match\(|\.replace\(|\.split\(|new RegExp|\.repeat\(/.test(opener),
+        `loops=${String(loops)} chars=${String(opener.length)} bigger=${String(bigger.length)}`);
     check('strict scan: a directive after white space and comments opens the body',
         opensStrict(wrapper + '\n /* a */ // b\n\t"use strict";\nvar x;') && opensStrict(wrapper + "'use strict';"));
     check('strict scan: a directive that does not open the body does not count',

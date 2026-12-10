@@ -260,3 +260,16 @@ because the generated header embedded `..` counts from esbuild's metafile). A co
 `VERDICT ADVANCED_IPC_PARITY_GREEN`. All swarm lanes were READ-ONLY; the implementation clone was
 separate so no lane read a half-edited tree. The >=95 percent corpus gate stays HELD: 332/349
 (95.129%) is the threshold, 318/349 (91.1%) is archived, and no corpus artifacts exist.
+
+## W33 run record
+
+Three recursive workflows ran in parallel on the published tree 2f251a4: `wf_e41824dd-1cb`
+(snappy experience, 12 agents), `wf_e96b6f5a-da1` (AAA finish line, 12 agents) and
+`wf_d08ce229-e12` (zero-residue correctness, 21 agents), each with orient, adversarial refute and
+completeness-critic phases. The snappy swarm's top design died under 3/3 REFUTED votes and its
+critic re-ranked three bounded load-independent increments: `samePorts` identity preservation
+for the 1 Hz poll, `editorDiff` for the empty-editor case, and a structural (not wall-clock)
+strict-scan assertion. Ten pure-helper cases and `check-types`, a 53/53 runtime guard and the
+40-suite gate witness them. All three swarms were READ-ONLY; implementation, checks and the
+publish were on a separate clean clone. The >=95 percent corpus gate and the external PRD rows
+remain HELD with their W30-W32 causes.

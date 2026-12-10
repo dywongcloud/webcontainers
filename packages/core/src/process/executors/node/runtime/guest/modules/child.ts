@@ -267,6 +267,8 @@ function cpEncodeRef(value, ctx) {
   if (value === undefined) return { $t: 'u' };
   if (value === null || typeof value === 'string' || typeof value === 'boolean') return value;
   if (typeof value === 'number') {
+    /* JSON.stringify turns -0 into 0 on the capability frame channel; tag it like NaN. */
+    if (Object.is(value, -0)) return { $t: 'x', v: '-0' };
     return value === value && value !== Infinity && value !== -Infinity ? value : { $t: 'x', v: String(value) };
   }
   if (typeof value === 'bigint') return { $t: 'n', v: value.toString() };
@@ -275,7 +277,8 @@ function cpEncodeRef(value, ctx) {
     cloneError.name = 'DataCloneError';
     throw cloneError;
   }
-  if (value instanceof Date) return { $t: 'd', v: value.getTime() };
+  /* String keeps Invalid Date: JSON.stringify(NaN) is null, and new Date(null) is the epoch. */
+  if (value instanceof Date) return { $t: 'd', v: String(value.getTime()) };
   if (value instanceof DataView) {
     /* A structured clone keeps the class of a view: host Node 24.15 answers DataView for a DataView
        and Int32Array for an Int32Array, and Uint8Array only for a Buffer. */
@@ -340,12 +343,20 @@ function cpEncodeRef(value, ctx) {
     var extras = {};
     var arrayKeys = Object.keys(value);
     for (var a = 0; a < arrayKeys.length; a++) {
-      if (/^(0|[1-9][0-9]*)$/.test(arrayKeys[a])) continue;
-      cpSet(extras, arrayKeys[a], cpEncodeRef(value[arrayKeys[a]], ctx));
+      var key = arrayKeys[a];
+      var n = Number(key);
+      /* Only canonical array indices below length are covered by v; a decimal-looking own key
+         such as '4294967296' is NOT an array index and must stay in x. */
+      if (String(n) === key && n >= 0 && n % 1 === 0 && n < 4294967295 && n < value.length) continue;
+      cpSet(extras, key, cpEncodeRef(value[key], ctx));
     }
-    shape = { $t: 'A', v: value.map(function (item) {
-      return cpEncodeRef(item, ctx);
-    }), x: extras };
+    var slots = new Array(value.length);
+    for (var slot = 0; slot < value.length; slot++) {
+      /* A JSON frame turns holes into nulls; an explicit marker keeps the array sparse. */
+      slots[slot] = Object.prototype.hasOwnProperty.call(value, slot)
+        ? cpEncodeRef(value[slot], ctx) : { $t: 'h' };
+    }
+    shape = { $t: 'A', v: slots, x: extras };
   } else {
     var out = {};
     var keys = Object.keys(value);
@@ -359,8 +370,39 @@ function cpEncodeRef(value, ctx) {
   return { $t: '#', id: id, v: shape };
 }
 
+function cpDecodeShell(shape) {
+  if (Array.isArray(shape)) return [];
+  if (shape !== null && typeof shape === 'object') {
+    if (shape.$t === 'M') return new Map();
+    if (shape.$t === 'S') return new Set();
+    if (shape.$t === 'A') return [];
+  }
+  return {};
+}
+
+/* The encoded frame is acyclic plain JSON, so one bounded pre-walk can register EVERY '#' shell
+   before any child is decoded. A back-reference may then appear before its definition (array
+   extras are encoded before indices, and Map/Set/plain-object key order can do the same). */
+function cpDecodePreregister(node, ctx) {
+  if (node === null || typeof node !== 'object') return;
+  if (Array.isArray(node)) {
+    for (var i = 0; i < node.length; i++) cpDecodePreregister(node[i], ctx);
+    return;
+  }
+  if (Object.prototype.hasOwnProperty.call(node, '$t') && node.$t === '#'
+      && Object.prototype.hasOwnProperty.call(node, 'v') && !ctx.byId.has(node.id)) {
+    ctx.byId.set(node.id, cpDecodeShell(node.v));
+    cpDecodePreregister(node.v, ctx);
+    return;
+  }
+  var keys = Object.keys(node);
+  for (var k = 0; k < keys.length; k++) cpDecodePreregister(node[keys[k]], ctx);
+}
+
 function cpDecode(value) {
-  return cpDecodeRef(value, { byId: new Map() });
+  var ctx = { byId: new Map(), filled: new Set() };
+  cpDecodePreregister(value, ctx);
+  return cpDecodeRef(value, ctx);
 }
 
 function cpDecodeRef(value, ctx) {
@@ -376,22 +418,28 @@ function cpDecodeRef(value, ctx) {
          object already in byId, so decode has the same identity as the host's structured clone. */
       case '#': {
         var id = value.id;
-        if (ctx.byId.has(id)) return ctx.byId.get(id);
-        if (!Object.prototype.hasOwnProperty.call(value, 'v')) return undefined;
+        if (!Object.prototype.hasOwnProperty.call(value, 'v')) {
+          if (!ctx.byId.has(id)) {
+            var unresolved = cpError('an unresolved advanced-IPC reference could not be deserialized.', 'ERR_DATA_CLONE');
+            unresolved.name = 'DataCloneError';
+            throw unresolved;
+          }
+          return ctx.byId.get(id);
+        }
         var shape = value.v;
-        var shell;
-        if (Array.isArray(shape)) shell = [];
-        else if (shape !== null && typeof shape === 'object' && shape.$t === 'M') shell = new Map();
-        else if (shape !== null && typeof shape === 'object' && shape.$t === 'S') shell = new Set();
-        else if (shape !== null && typeof shape === 'object' && shape.$t === 'A') shell = [];
-        else shell = {};
+        var shell = ctx.byId.has(id) ? ctx.byId.get(id) : cpDecodeShell(shape);
+        if (ctx.filled.has(id)) return shell;
         ctx.byId.set(id, shell);
+        ctx.filled.add(id);
         var decoded = cpDecodeRef(shape, ctx);
         if (shell instanceof Map) {
           decoded.forEach(function (item, key) { shell.set(key, item); });
         } else if (shell instanceof Set) {
           decoded.forEach(function (item) { shell.add(item); });
         } else {
+          /* 'A' shapes decode into a sparse array of the right length; restoring length
+             on the pre-registered shell keeps the trailing holes as holes, not nulls. */
+          if (Array.isArray(shell)) shell.length = decoded.length;
           var shellKeys = Object.keys(decoded);
           for (var s = 0; s < shellKeys.length; s++) cpSet(shell, shellKeys[s], decoded[shellKeys[s]]);
         }
@@ -400,11 +448,15 @@ function cpDecodeRef(value, ctx) {
       case 'u': return undefined;
       case 'x': return Number(value.v);
       case 'n': return BigInt(value.v);
-      case 'd': return new Date(value.v);
+      case 'd': return new Date(Number(value.v));
       case 'A': {
-        var array = value.v.map(function (item) {
-          return cpDecodeRef(item, ctx);
-        });
+        var array = new Array(value.v.length);
+        for (var ai = 0; ai < value.v.length; ai++) {
+          var slotValue = value.v[ai];
+          if (slotValue !== null && typeof slotValue === 'object' && !Array.isArray(slotValue)
+              && slotValue.$t === 'h') continue;
+          cpSet(array, String(ai), cpDecodeRef(slotValue, ctx));
+        }
         var extraKeys = Object.keys(value.x);
         for (var e = 0; e < extraKeys.length; e++) {
           cpSet(array, extraKeys[e], cpDecodeRef(value.x[extraKeys[e]], ctx));

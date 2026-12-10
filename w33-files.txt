@@ -1,0 +1,16 @@
+AGENTS.md
+apps/playground/scripts/check-persist.mts
+apps/playground/src/App.tsx
+apps/playground/src/hooks/useContainer.ts
+docs/PENDING_VALIDATION.md
+docs/VALIDATION_WITNESSES.md
+docs/workflows.md
+packages/core/scripts/check-child-ipc-advanced.mts
+packages/core/scripts/check-next-runtime.mts
+packages/core/scripts/check-uplink-gate.mjs
+packages/core/src/process/executors/node/runtime/guest/modules/child.ts
+scripts/check-ledger-shape.mjs
+apps/playground/src/persist/editor.ts
+apps/playground/src/persist/samePorts.ts
+w33-files.txt
+w33-staged-index

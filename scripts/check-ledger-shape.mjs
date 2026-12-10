@@ -26,22 +26,33 @@ for (const script of ['check-gateway-relay.mts', 'check-ipv6-udx.mts', 'check-up
 const rows = [...text.matchAll(/^- `([^`]+)` \| /gm)].map((m) => m[1]);
 const missing = rows.filter((path) => !existsSync(path));
 if (missing.length > 0) fail('ledger rows name files absent from this tree: ' + missing.join(', '));
-/* Every ledger row that names a CHECK count must equal that suite's CURRENT gate floor.
-   Historical rows without a count are reported, not guessed at. */
+/* Structural parse of EVERY SUITES entry (single-line and multi-line), so a floor cannot drift
+   silently just because its entry wraps onto a second line. OWC_LIVE has two pinned branches.
+   Historical rows may name an OLDER first-green count; the CURRENT floor must be among them. */
 const ledgerCounts = new Map();
 for (const line of text.split('\n')) {
   const row = /^- `([^`]+\.mts)` \|[^|]*\| .*\((\d+) checks/.exec(line);
-  if (row !== null) ledgerCounts.set(row[1], Number(row[2]));
+  if (row !== null) {
+    const base = row[1].split('/').pop();
+    const counts = ledgerCounts.get(base) ?? [];
+    counts.push(Number(row[2]));
+    ledgerCounts.set(base, counts);
+  }
 }
+const suites = [...gate.matchAll(/\{ name: '[^']+', cwd: [^,]+, script: 'scripts\/([^']+\.mts)',\s*floor: ([^,]+),/g)];
+if (suites.length !== 35) fail('expected 35 gate SUITES entries, found ' + suites.length);
 let annotated = 0;
-let unannotated = 0;
-for (const [, script, floor] of gate.matchAll(/script: 'scripts\/([^']+\.mts)', floor: (\d+)/g)) {
-  const key = 'packages/core/scripts/' + script;
-  const gatewayKey = 'packages/gateway/scripts/' + script;
-  const named = ledgerCounts.get(key) ?? ledgerCounts.get(gatewayKey);
-  if (named === undefined) { unannotated++; continue; }
-  if (named !== Number(floor)) fail('gate floor drift: ' + script + ' ledger ' + named + ', gate ' + floor);
+for (const [, script, expression] of suites) {
+  const counts = ledgerCounts.get(script) ?? [];
+  const branches = expression.trim().startsWith('process.env.OWC_LIVE')
+    ? [...expression.matchAll(/\b(\d+)\b/g)].map((m) => Number(m[1]))
+    : [Number(expression.trim())];
+  if (branches.length === 0 || branches.some((n) => !Number.isInteger(n))
+      || !counts.includes(branches[branches.length - 1])) {
+    fail('gate floor drift: ' + script + ' ledger ' + counts.join('/') + ', gate ' + expression.trim());
+  }
   annotated++;
 }
+if (!/OWC_LIVE === '1' \? 10 : 9/.test(gate)) fail('OWC_LIVE floor branches are not pinned');
 console.log('ledger present; ' + rows.length + ' rows exist; floors ' + floors.join(',')
-  + '; ' + annotated + ' declared floors match ledger counts (' + unannotated + ' rows unannotated)');
+  + '; ' + annotated + ' declared floors match ledger counts (0 rows unannotated)');

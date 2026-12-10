@@ -13,6 +13,7 @@ import { usePersistence } from "./hooks/usePersistence";
 import type { SnapshotMeta, SnapshotServer } from "./persist/snapshot";
 import { needsPackages, restartDirectory, restartLine, withInstall } from "./persist/restartLine";
 import { previewUrl, setPreviewPorts, startPreviewGateway } from "./preview/gateway";
+import { editorDiff } from './persist/editor.ts';
 
 export default function App() {
 	const { ready: containerReady, container, servers, gatewayEnabled, exposures, exposePort } = useContainer();
@@ -75,9 +76,10 @@ export default function App() {
 	);
 
 	const handleEditorChange = (value: string | undefined) => {
-		if (!currentFile || !value) return;
-		setCurrentEditorContent(value);
-		setIsDirty(value !== fileContent);
+		const diff = editorDiff(value, fileContent);
+		if (!currentFile || diff === null) return;
+		setCurrentEditorContent(diff.content);
+		setIsDirty(diff.dirty);
 	};
 
 	const handleSave = useCallback(async () => {

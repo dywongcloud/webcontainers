@@ -125,8 +125,11 @@
   `nextConfig` through `child_process.fork().send()`, which defaults to `serialization:'json'` and
   silently DROPS functions (Next itself injects `exportPathMap` at `dist/build/index.js:1814-1820`);
   the guest threw `ERR_DATA_CLONE`. `e581bb6` made guest IPC json-faithful (`child.ts cpEncode`).
-  Residual gaps there: no cycle detection (a circular `advanced` message aborts the VM), an own
-  `__proto__` key is lost, a top-level `toJSON()` returning undefined posts no frame where host Node
+  W30/W33 closed the cycle and own-`__proto__` gaps with a frame-scoped `#` reference table,
+  `#`-preregistration, `A` array shapes (indices, extras, holes) and `defineProperty` key writes;
+  `check-child-ipc-advanced.mts` is 15/15 against host Node 24.15. Residual gaps there: identity
+  for Date, typed arrays, ArrayBuffer, SharedArrayBuffer and MessagePort; cross-frame identity at
+  the cpEnvData snapshot; a top-level `toJSON()` returning undefined posts no frame where host Node
   kills the child. Compile-mode builds (`--experimental-build-mode compile`) skip static generation
   (`build/index.js:1799`) and are not a green default build.
 

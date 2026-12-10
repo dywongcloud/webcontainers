@@ -57,11 +57,11 @@ W28 primitives: `check-gateway-relay.mts` (62 checks), `check-ipv6-udx.mts` (30 
 - `packages/api/src/worker/types.ts` | owc-aaa-inbound-exposure | W1 gate + W2 real Chrome + W3 full-container bridge + W4 tsc + W5 dist
 - `packages/core/package.json` | owc-aaa-session-continuity | W1 gate + W3 full-container bridge (T3) + W4 tsc + W5 dist
 - `packages/core/scripts/build-ca-roots.mjs` | owc-aaa-session-continuity | W1 gate + W3 full-container bridge (T3) + W4 tsc + W5 dist
-- `packages/core/scripts/check-container-bridge.mts` | owc-aaa-session-continuity | W1 gate + W3 full-container bridge (T3) + W4 tsc + W5 dist
-- `packages/core/scripts/check-uplink-fixes.mts` | owc-aaa-session-continuity | W1 gate + W3 full-container bridge (T3) + W4 tsc + W5 dist
+- `packages/core/scripts/check-container-bridge.mts` | owc-aaa-session-continuity | W1 gate + W3 full-container bridge (T3) + W4 tsc + W5 dist | (7 checks)
+- `packages/core/scripts/check-uplink-fixes.mts` | owc-aaa-session-continuity | W1 gate + W3 full-container bridge (T3) + W4 tsc + W5 dist | (17 checks)
 - `packages/core/scripts/check-uplink-gate.mjs` | owc-aaa-session-continuity, owc-tls-throughput | W1 gate (17 suites, 0 failed, 0 held) + W3 T3 + W4 tsc + W5 dist
-- `packages/core/scripts/check-uplink-inbound.mts` | owc-aaa-inbound-exposure | W1 gate + W2 real Chrome + W3 full-container bridge + W4 tsc + W5 dist
-- `packages/core/scripts/check-uplink-tls.mts` | owc-aaa-session-continuity | W1 gate + W3 full-container bridge (T3) + W4 tsc + W5 dist
+- `packages/core/scripts/check-uplink-inbound.mts` | owc-aaa-inbound-exposure | W1 gate + W2 real Chrome + W3 full-container bridge + W4 tsc + W5 dist | (49 checks)
+- `packages/core/scripts/check-uplink-tls.mts` | owc-aaa-session-continuity | W1 gate + W3 full-container bridge (T3) + W4 tsc + W5 dist | (9 checks)
 - `packages/core/src/container.ts` | owc-aaa-inbound-exposure | W1 gate + W2 real Chrome + W3 full-container bridge + W4 tsc + W5 dist
 - `packages/core/src/network/uplink/client.ts` | owc-aaa-session-continuity | W1 gate + W3 full-container bridge (T3) + W4 tsc + W5 dist
 - `packages/core/src/network/uplink/protocol.ts` | owc-aaa-session-continuity | W1 gate + W3 full-container bridge (T3) + W4 tsc + W5 dist
@@ -74,9 +74,9 @@ W28 primitives: `check-gateway-relay.mts` (62 checks), `check-ipv6-udx.mts` (30 
 - `packages/core/src/worker-entry.ts` | owc-aaa-inbound-exposure | W1 gate + W2 real Chrome + W3 full-container bridge + W4 tsc + W5 dist
 - `packages/gateway/README.md` | owc-aaa-claims-closure | W7 docs grep + W8 published blob compare + W1 gate
 - `packages/gateway/package.json` | owc-aaa-inbound-exposure | W1 gate + W2 real Chrome + W3 full-container bridge + W4 tsc + W5 dist
-- `packages/gateway/scripts/check-gateway-fetch.mts` | owc-aaa-http-rest | W1 gate + W2 real Chrome (REST_OK/BROWSER_ROUTE_FAIL) + W4 tsc + W5 dist
-- `packages/gateway/scripts/check-gateway-fixes.mts` | owc-aaa-inbound-exposure | W1 gate + W2 real Chrome + W3 full-container bridge + W4 tsc + W5 dist
-- `packages/gateway/scripts/check-inbound.mts` | owc-aaa-inbound-exposure | W1 gate + W2 real Chrome + W3 full-container bridge + W4 tsc + W5 dist
+- `packages/gateway/scripts/check-gateway-fetch.mts` | owc-aaa-http-rest | W1 gate + W2 real Chrome (REST_OK/BROWSER_ROUTE_FAIL) + W4 tsc + W5 dist | (28 checks)
+- `packages/gateway/scripts/check-gateway-fixes.mts` | owc-aaa-inbound-exposure | W1 gate + W2 real Chrome + W3 full-container bridge + W4 tsc + W5 dist | (34 checks)
+- `packages/gateway/scripts/check-inbound.mts` | owc-aaa-inbound-exposure | W1 gate + W2 real Chrome + W3 full-container bridge + W4 tsc + W5 dist | (32 checks)
 - `packages/gateway/src/cli.ts` | owc-aaa-inbound-exposure | W1 gate + W2 real Chrome + W3 full-container bridge + W4 tsc + W5 dist
 - `packages/gateway/src/config.ts` | owc-aaa-inbound-exposure | W1 gate + W2 real Chrome + W3 full-container bridge + W4 tsc + W5 dist
 - `packages/gateway/src/fetch.ts` | owc-aaa-http-rest | W1 gate + W2 real Chrome (REST_OK/BROWSER_ROUTE_FAIL) + W4 tsc + W5 dist
@@ -87,7 +87,7 @@ W28 primitives: `check-gateway-relay.mts` (62 checks), `check-ipv6-udx.mts` (30 
 - `packages/gateway/src/server.ts` | owc-aaa-inbound-exposure | W1 gate + W2 real Chrome + W3 full-container bridge + W4 tsc + W5 dist
 - `packages/gateway/src/vite.ts` | owc-aaa-inbound-exposure | W1 gate + W2 real Chrome + W3 full-container bridge + W4 tsc + W5 dist
 
-- `packages/gateway/scripts/check-gateway-fetch-bounds.mts` | owc-aaa-http-rest | W1 gate + W4 tsc
+- `packages/gateway/scripts/check-gateway-fetch-bounds.mts` | owc-aaa-http-rest | W1 gate + W4 tsc | (6 checks)
 - `docs/VALIDATION_WITNESSES.md` | owc-aaa-claims-closure, owc-tls-throughput | W1..W12 literal outputs
 
 - `.claude/workflows/owc-aaa-recursive-swarm.js` | owc-aaa-claims-closure | W7 docs grep + W1 gate
@@ -104,8 +104,8 @@ W28 primitives: `check-gateway-relay.mts` (62 checks), `check-ipv6-udx.mts` (30 
 - `packages/core/src/process/executors/node/runtime/guest/modules/tls-engine.ts` | owc-tls-throughput | W1 gate + W4 tsc + W5 dist + W11 A/B + check-uplink-tls 6 MiB hash
 - `packages/core/src/process/executors/node/runtime/guest/modules/tls.ts` | owc-tls-throughput | W1 gate + W4 tsc + W5 dist + W11 A/B
 - `packages/core/scripts/check-tls-throughput.mts` | owc-tls-throughput | W1 gate (15 checks) + W11 A/B control
-- `packages/core/scripts/check-tls-bridge-bound.mts` | owc-tls-throughput | W1 gate + W11 bridge bound
-- `packages/core/scripts/check-tls-fallback.mts` | owc-tls-throughput | W1 gate + W11 mixed-bridge fallback
+- `packages/core/scripts/check-tls-bridge-bound.mts` | owc-tls-throughput | W1 gate + W11 bridge bound | (2 checks)
+- `packages/core/scripts/check-tls-fallback.mts` | owc-tls-throughput | W1 gate + W11 mixed-bridge fallback | (3 checks)
 
 ## Streaming FETCH, virtual NIC, cluster and driver witnesses (owc-aaa-streaming-nic)
 
@@ -122,7 +122,7 @@ W28 primitives: `check-gateway-relay.mts` (62 checks), `check-ipv6-udx.mts` (30 
 - `packages/gateway/src/server.ts` | owc-aaa-streaming-nic | W1 gate + W13 WELCOME/dispatch/limits
 - `packages/gateway/src/fetch.ts` | owc-aaa-streaming-nic | W1 gate + W13 stale RESERVED header comment removed
 - `packages/gateway/scripts/check-gateway-fetch-stream.mts` | owc-aaa-streaming-nic | W13 (37 checks)
-- `packages/gateway/scripts/check-gateway-fixes.mts` | owc-aaa-streaming-nic | W1 gate (phantom-frame regressions updated to the implemented path)
+- `packages/gateway/scripts/check-gateway-fixes.mts` | owc-aaa-streaming-nic | W1 gate (phantom-frame regressions updated to the implemented path) | (34 checks)
 - `packages/core/src/network/uplink/protocol.ts` | owc-aaa-streaming-nic | W1 generated-copy check
 - `packages/core/src/network/uplink/client.ts` | owc-aaa-streaming-nic | W1 gate + W13 (21 checks)
 - `packages/core/src/network/uplink/types.ts` | owc-aaa-streaming-nic | W4 tsc + W13 (optional fetch keeps typed legacy uplinks valid)
@@ -207,7 +207,7 @@ W28 primitives: `check-gateway-relay.mts` (62 checks), `check-ipv6-udx.mts` (30 
 - `packages/core/src/process/executors/node/runtime/capabilities/aead-wasm-bytes.ts` | owc-rust-wasm-aead | W19 generated embedding
 - `packages/gateway/src/server.ts` | owc-rust-wasm-aead | W19 disjoint shared lookup, 25-suite gate
 - `packages/gateway/scripts/check-gateway-lookup-disjoint.mts` | owc-rust-wasm-aead | W19 (8 checks)
-- `packages/gateway/scripts/check-wire.mts` | owc-rust-wasm-aead | W19 deterministic cap burst (floor 60 unchanged)
+- `packages/gateway/scripts/check-wire.mts` | owc-rust-wasm-aead | W19 deterministic cap burst (floor 60 unchanged) | (60 checks)
 
 ## W20 QUIC presence files (owc-quic-tls12)
 
@@ -251,7 +251,7 @@ whole-tree `check-staged-secrets.mjs` certification against `17d750a` passes on 
 - `docs/workflows.md` | get-hyperswarm-working-end-to-end | W22 panel run record
 - `packages/core/scripts/check-uplink-gate.mjs` | get-hyperswarm-working-end-to-end | W22 (32 suites, check-hyperswarm floor 26, check-udx-shim floor 5, napi-guest generated check)
 - `packages/core/scripts/check-hyperswarm.mts` | get-hyperswarm-working-end-to-end | W22 (26 checks)
-- `packages/core/scripts/check-udx-shim.mts` | get-hyperswarm-working-end-to-end | W22 (5 edge-state checks)
+- `packages/core/scripts/check-udx-shim.mts` | get-hyperswarm-working-end-to-end | W22 (5 edge-state checks) | (7 checks)
 - `packages/core/scripts/fixtures/hyperswarm-deps.json` | get-hyperswarm-working-end-to-end | W22 offline npm JS/JSON fixture
 - `packages/core/scripts/fixtures/hyperswarm-notice.md` | get-hyperswarm-working-end-to-end | W22 license notices for 60 vendored packages
 - `packages/core/src/napi/registry.ts` | get-hyperswarm-working-end-to-end | W22 udx-native shim registration
@@ -300,7 +300,7 @@ whole-tree `check-staged-secrets.mjs` certification against `17d750a` passes on 
 - `docs/workflows.md` | establish-seamless-encrypted-connections-to-remote-hyperswarm-pe | W24 swarm/panel run record
 - `packages/core/scripts/check-uplink-gate.mjs` | establish-seamless-encrypted-connections-to-remote-hyperswarm-pe | W24 (34 suites, check-remote-peer floor 23)
 - `packages/core/scripts/check-remote-peer.mts` | establish-seamless-encrypted-connections-to-remote-hyperswarm-pe | W24 (23 checks)
-- `packages/core/scripts/check-hyperswarm.mts` | establish-seamless-encrypted-connections-to-remote-hyperswarm-pe | W24 libsodium counter-wrap rekey check
+- `packages/core/scripts/check-hyperswarm.mts` | establish-seamless-encrypted-connections-to-remote-hyperswarm-pe | W24 libsodium counter-wrap rekey check | (26 checks)
 - `packages/core/scripts/fixtures/remote-peer-addons.json` | establish-seamless-encrypted-connections-to-remote-hyperswarm-pe | W24 test-only native addon fixture
 - `packages/core/scripts/fixtures/remote-peer-notice.md` | establish-seamless-encrypted-connections-to-remote-hyperswarm-pe | W24 license notice
 - `packages/core/src/napi/udx-native/index.ts` | establish-seamless-encrypted-connections-to-remote-hyperswarm-pe | W24 header scope
@@ -401,7 +401,7 @@ whole-tree `check-staged-secrets.mjs` certification against `17d750a` passes on 
 - `docs/known-limitations.md` | finish-all-held-aaa-items | W30 held work queue
 - `docs/compatibility.md` | finish-all-held-aaa-items | W30 exact 332/349 corpus threshold
 - `packages/core/src/process/executors/node/runtime/guest/modules/child.ts` | finish-all-held-aaa-items | W30 frame-scoped reference table + own __proto__
-- `packages/core/scripts/check-child-ipc-advanced.mts` | finish-all-held-aaa-items | W30 (10 checks, host-vs-guest advanced IPC differential incl. own $t cycle and array custom keys)
+- `packages/core/scripts/check-child-ipc-advanced.mts` | finish-all-held-aaa-items | W33 (15 checks, advanced IPC incl. forward #, sparse/-0/Invalid Date/oversized key)
 - `packages/core/scripts/check-uplink-gate.mjs` | finish-all-held-aaa-items | W30 (40 suites, floors 62/37/30/53/10)
 
 - `packages/core/scripts/build-napi-guest.mjs` | finish-all-held-aaa-items | W30 regenerated path-independent header
@@ -409,6 +409,27 @@ whole-tree `check-staged-secrets.mjs` certification against `17d750a` passes on 
 - `packages/core/src/process/executors/node/runtime/guest/modules/napi-canvas.ts` | finish-all-held-aaa-items | W30 regenerated path-independent header
 - `packages/core/src/process/executors/node/runtime/guest/modules/napi-sharp.ts` | finish-all-held-aaa-items | W30 regenerated path-independent header
 - `packages/core/src/process/executors/node/runtime/guest/modules/napi-rocksdb.ts` | finish-all-held-aaa-items | W30 regenerated path-independent header
+
+## W33 snappy-experience fixes (finish-all-held-aaa-items)
+- `AGENTS.md` | finish-all-held-aaa-items | W33 current cpEncode residuals + 40-suite pointers
+- `packages/core/src/process/executors/node/runtime/guest/modules/child.ts` | finish-all-held-aaa-items | W33 five advanced-IPC codec parity fixes
+- `packages/core/scripts/check-child-ipc-advanced.mts` | finish-all-held-aaa-items | W33 (15 checks, five codec differentials)
+- `packages/core/scripts/check-uplink-gate.mjs` | finish-all-held-aaa-items | W33 (40 suites, advanced-IPC floor 15)
+- `scripts/check-ledger-shape.mjs` | finish-all-held-aaa-items | W33 structural 35-floor CI parity
+
+- `docs/PENDING_VALIDATION.md` | finish-all-held-aaa-items | W1/W33 witness lines + ledger
+- `docs/VALIDATION_WITNESSES.md` | finish-all-held-aaa-items | W33 verbatim witnesses + complete gate stdout + ceilings
+- `docs/workflows.md` | finish-all-held-aaa-items | W33 three-parallel-swarm record
+- `apps/playground/src/persist/samePorts.ts` | finish-all-held-aaa-items | W33 identity-preserving active-server poll
+- `apps/playground/src/hooks/useContainer.ts` | finish-all-held-aaa-items | W33 samePorts state updater
+- `apps/playground/src/persist/editor.ts` | finish-all-held-aaa-items | W33 empty-editor diff
+- `apps/playground/src/App.tsx` | finish-all-held-aaa-items | W33 editorDiff handleEditorChange
+- `apps/playground/scripts/check-persist.mts` | finish-all-held-aaa-items | W33 (55 PASS lines incl. samePorts/editorDiff)
+- `packages/core/scripts/check-next-runtime.mts` | finish-all-held-aaa-items | W33 load-independent strict-scan check (53) | (53 checks)
+
+- `packages/gateway/scripts/check-gateway.mts` | finish-all-held-aaa-items | W33 floor parity (202 checks)
+- `packages/core/scripts/check-uplink.mts` | finish-all-held-aaa-items | W33 floor parity (16 checks)
+- `packages/core/scripts/check-uplink-guest.mts` | finish-all-held-aaa-items | W33 floor parity (18 checks)
 
 ## Out of reach (held, not rows)
 

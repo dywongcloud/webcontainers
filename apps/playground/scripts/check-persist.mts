@@ -3,6 +3,8 @@
  * Each check names what it protects; a failure prints the line and both answers and the exit status is 1.
  */
 import { isBulk, needsPackages, restartDirectory, restartLine, withInstall } from "../src/persist/restartLine.ts";
+import { samePorts } from "../src/persist/samePorts.ts";
+import { editorDiff } from "../src/persist/editor.ts";
 
 let failed = 0;
 function same(name: string, got: unknown, want: unknown): void {
@@ -64,6 +66,31 @@ same("packages: npm ci is not one", needsPackages("npm ci"), false);
 same("install goes in front of the last command", withInstall("cd my-app && npm run dev"), "cd my-app && npm install && npm run dev");
 same("install with no cd", withInstall("npm start"), "npm install && npm start");
 same("restart after the second reload drops the install again", restartLine("cd my-app && npm install && npm run dev"), "cd my-app && npm run dev");
+
+// the 1 Hz poll keeps state identity when no port changed: 60 identical ticks are 0 state updates
+let previous: readonly number[] = [3000, 5173];
+let updates = 0;
+for (let tick = 0; tick < 60; tick++) {
+	const incoming = [3000, 5173]; // listActiveServers mints a fresh array each reply
+	const next = samePorts(previous, incoming);
+	if (!Object.is(previous, next)) updates++;
+	previous = next;
+}
+same("60 identical active-server polls cause no state update", updates, 0);
+const changed = samePorts(previous, [3000, 5173, 8080]);
+same("one changed port is exactly one new state value", Object.is(previous, changed), false);
+same("a changed port list keeps the new ports", Array.from(changed), [3000, 5173, 8080]);
+same("same order, same ports, different array keeps the old identity", Object.is(samePorts(previous, [3000, 5173]), previous), true);
+same("a reordered port list is a real change", Object.is(samePorts(previous, [5173, 3000]), previous), false);
+same("a shorter port list is a real change", Object.is(samePorts(previous, [3000]), previous), false);
+const empty: readonly number[] = [];
+same("an empty list is unchanged by identity", Object.is(samePorts(empty, []), empty), true);
+
+// clearing the editor to the empty string is a real change; undefined is Monaco's no-change case
+same("clearing all editor content is savable", editorDiff("", "old body"), { content: "", dirty: true });
+same("identical content is clean", editorDiff("old body", "old body"), { content: "old body", dirty: false });
+same("undefined is no editor change", editorDiff(undefined, "old body"), null);
+same("a real edit is dirty", editorDiff("new body", "old body"), { content: "new body", dirty: true });
 
 console.log(failed === 0 ? "\nall checks passed" : `\n${failed} check(s) failed`);
 process.exit(failed === 0 ? 0 : 1);

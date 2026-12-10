@@ -1890,7 +1890,9 @@ revision with `settleIO=1` before any JIT witness, per AGENTS.md's stale-bundle 
 
 Verbatim witness lines: `check-child-ipc-advanced.mts` 10/10 (`CHECKS 10 / 10 passed`,
 `VERDICT ADVANCED_IPC_PARITY_GREEN`, `guest advanced IPC agrees with the host baseline field for
-field -- host={"keys":"name,shared1,shared2,arr,map,set,self,__proto__","same":true,...}`,
+field`); W33 supersedes the 10-check baseline with 15 host-vs-guest fields, whose FULL host and
+guest strings are quoted verbatim in the W33 section below (the earlier 8-check host-string
+fragment was truncating a longer report),
 `guest cycle identity: self, array, Map and Set back-references resolve to the same objects`,
 `guest own __proto__ key survives as an OWN key with the default prototype unchanged`, `guest cycle through an own $t key survives the tagged-object wrapper`,
 `guest arrays keep own non-index keys, their shared/cyclic identity and an own __proto__`,
@@ -1980,6 +1982,115 @@ exercise scripts or host/guest triples exist, and none were reconstructed from p
 the denominator would be a metric change, not a pass. W28's seven ceilings, `owc-next-dev-build`'s
 browser-only residuals, the five external `ccn-*`/`csig-*` PRD rows and native Turbopack
 `createProject` remain HELD with their W29 causes. W11-W29 historical ceilings survive verbatim.
+
+## W33: three parallel recursive swarms, and three snappy-experience fixes
+
+The /gm task was to keep chipping away toward the AAA finish line with parallel recursive gm
+agent swarms and a high-speed, clean, crisp, snappy end-to-end experience. Three recursive
+workflows ran concurrently: `wf_e41824dd-1cb` (snappy experience: five orient lanes, three
+designs, three refuters, critic), `wf_e96b6f5a-da1` (AAA finish line: corpus gate, Next
+residuals, W28-W32 ceilings, external rows, hygiene) and `wf_d08ce229-e12` (zero-residue
+correctness: five orient lanes, fifteen three-lens refuters, critic). All lanes were READ-ONLY;
+implementation ran in a separate clean clone so no lane read a half-edited tree.
+
+The snappy swarm's top design died under 3/3 REFUTED votes (`survives=false`); its completeness
+critic re-ranked the surviving items. Three bounded, load-independent increments shipped:
+(1) `samePorts` returns the PREVIOUS array by identity when the 1 Hz `listActiveServers` poll
+answers the same ports, so React's Object.is bailout removes the once-a-second render churn;
+(2) `editorDiff` treats only `undefined` as Monaco's no-change case, so clearing an editor to
+the empty string is savable (`if (!value)` used to drop it); (3) the strict-mode scan check in
+`check-next-runtime.mts` no longer asserts a load-sensitive `scanMs < 250`, but a one-pass
+source-structure assertion plus 4000- and 8000-mark answers. Ten pure-helper cases were added to
+`apps/playground/scripts/check-persist.mts`, whose floor is now 55 PASS lines; `check-types`
+is clean.
+
+Verbatim witness lines: `check-persist.mts` 55/55 (`60 identical active-server polls cause no
+state update`, `one changed port is exactly one new state value`, `clearing all editor content is
+savable`, `undefined is no editor change`, `all checks passed`); `check-next-runtime.mts` 53/53
+(`strict scan: 4000 and 8000 /***/ marks are answered in one linear pass -- loops=1
+chars=1011 bigger=56097`, `ALL CHECKS PASSED`); `check-child-ipc-advanced.mts` 10/10 on the
+unchanged runtime (`VERDICT ADVANCED_IPC_PARITY_GREEN`). Gate: 40 suites, advanced-IPC floor 15, next-runtime floor 53 unchanged.
+
+The correctness swarm's top finding (3/3 lenses, 3 votes) was silent advanced-IPC data
+corruption in the W30/W31 codec: a forward `#` back-reference failed open to `undefined` when a
+definition appeared later in decode than its first reference; a decimal-looking own array key
+that is NOT a V8 array index (`4294967296`) was dropped; Invalid Date came back as the epoch
+(JSON.stringify(NaN) is null); sparse holes came back as nulls; and `-0` became `+0`. All five
+are fixed: `cpDecode` pre-registers every `#` shell in one bounded pre-walk and fails closed on
+an unknown id; array extras skip only canonical indices below `length`; `A` shapes carry an
+explicit `h` hole marker and restore sparse length; Date timestamps are strings; `-0` is tagged
+like NaN. `scripts/check-ledger-shape.mjs` now structurally parses all 35 SUITES entries
+(including multi-line ones and both `OWC_LIVE` branches) and requires the current floor to be
+annotated: `35 declared floors match ledger counts (0 rows unannotated)`.
+
+Verbatim 15-check lines: `CHECKS 15 / 15 passed`,
+`VERDICT ADVANCED_IPC_PARITY_GREEN`,
+`guest advanced IPC agrees with the host baseline field for field -- host={"keys":"name,shared1,shared2,arr,map,set,self,tagged,arrExtras,forward,bigKey,sparse,invalidDate,negZero,__proto__","same":true,"arrCycle":true,"arrBack":true,"mapCycle":true,"setCycle":true,"setBack":true,"shared":true,"hasProto":true,"protoIsDefault":true,"protoMarker":7,"taggedCycle":true,"taggedKey":"#","taggedKeys":"$t,tag,self","taggedDefault":true,"arrExtraShared":true,"arrExtraRoot":true,"arrExtraSelf":true,"arrExtraProto":true,"arrExtraDefault":true,"arrExtraMarker":9,"forwardSame":true,"forwardZ":1,"bigKey":"KEEP","bigKeyKeys":"0,4294967296","sparseHole":true,"sparseLength":3,"sparseOne":7,"invalidDate":true,"negZero":true} host={"keys":"name,shared1,shared2,arr,map,set,self,tagged,arrExtras,forward,bigKey,sparse,invalidDate,negZero,__proto__","same":true,"arrCycle":true,"arrBack":true,"mapCycle":true,"setCycle":true,"setBack":true,"shared":true,"hasProto":true,"protoIsDefault":true,"protoMarker":7,"taggedCycle":true,"taggedKey":"#","taggedKeys":"$t,tag,self","taggedDefault":true,"arrExtraShared":true,"arrExtraRoot":true,"arrExtraSelf":true,"arrExtraProto":true,"arrExtraDefault":true,"arrExtraMarker":9,"forwardSame":true,"forwardZ":1,"bigKey":"KEEP","bigKeyKeys":"0,4294967296","sparseHole":true,"sparseLength":3,"sparseOne":7,"invalidDate":true,"negZero":true} guest={"keys":"name,shared1,shared2,arr,map,set,self,tagged,arrExtras,forward,bigKey,sparse,invalidDate,negZero,__proto__","same":true,"arrCycle":true,"arrBack":true,"mapCycle":true,"setCycle":true,"setBack":true,"shared":true,"hasProto":true,"protoIsDefault":true,"protoMarker":7,"taggedCycle":true,"taggedKey":"#","taggedKeys":"$t,tag,self","taggedDefault":true,"arrExtraShared":true,"arrExtraRoot":true,"arrExtraSelf":true,"arrExtraProto":true,"arrExtraDefault":true,"arrExtraMarker":9,"forwardSame":true,"forwardZ":1,"bigKey":"KEEP","bigKeyKeys":"0,4294967296","sparseHole":true,"sparseLength":3,"sparseOne":7,"invalidDate":true,"negZero":true}`,
+`guest forward # reference resolves to the object defined later in the frame -- same=true z=1`,
+`guest oversized numeric own array key survives the canonical-index bound -- key=KEEP keys=0,4294967296`,
+`guest sparse array keeps its holes, length and present index -- hole=true length=3 one=7`,
+`guest Invalid Date is not resurrected as the epoch -- invalidDate=true`,
+`guest -0 is preserved through the JSON capability frame -- negZero=true`.
+Control on the UNFIXED `2f251a4` with the SAME 15-check script: `CHECKS 9 / 15 passed`, the six
+failing checks being exactly the host-parity agreement and the five new codec cases; the
+temporary control copy was removed and the control clone's source tree restored to zero dirty
+files. Two-step `BUILD_TARGET=worker tsup` then `tsup` from one revision gave `settleIO=1` before
+any JIT witness, per the stale-bundle trap.
+
+Complete stdout of `node scripts/check-uplink-gate.mjs` on the implementation tree:
+
+```
+PASS uplink-protocol exit=0
+PASS ca-roots exit=0
+PASS aead-wasm exit=0
+PASS quic-guest exit=0
+PASS napi-guest exit=0
+PASS check-gateway exit=0 pass=202 (floor 202) fail=0 held=0
+PASS check-wire exit=0 pass=60 (floor 60) fail=0 held=0
+PASS check-inbound exit=0 pass=32 (floor 32) fail=0 held=0
+PASS check-gateway-fetch exit=0 pass=28 (floor 28) fail=0 held=0
+PASS check-gateway-fixes exit=0 pass=34 (floor 34) fail=0 held=0
+PASS check-gateway-lookup-disjoint exit=0 pass=8 (floor 8) fail=0 held=0
+PASS check-web3 exit=0 pass=33 (floor 33) fail=0 held=0
+PASS check-hyperswarm exit=0 pass=26 (floor 26) fail=0 held=0
+PASS check-udx-shim exit=0 pass=7 (floor 7) fail=0 held=0
+PASS check-remote-hyperswarm exit=0 pass=31 (floor 31) fail=0 held=0
+PASS check-remote-peer exit=0 pass=23 (floor 23) fail=0 held=0
+PASS check-public-hyperswarm exit=0 pass=34 (floor 34) fail=0 held=0
+PASS check-ipv6-udx exit=0 pass=30 (floor 30) fail=0 held=0
+PASS check-gateway-relay exit=0 pass=62 (floor 62) fail=0 held=0
+PASS check-uplink-ice exit=0 pass=37 (floor 37) fail=0 held=0
+PASS check-next-runtime exit=0 pass=53 (floor 53) fail=0 held=0
+PASS check-child-ipc-advanced exit=0 pass=15 (floor 15) fail=0 held=0
+PASS check-quic-present exit=0 pass=12 (floor 12) fail=0 held=0
+PASS check-tls12-handshake exit=0 pass=20 (floor 20) fail=0 held=0
+PASS check-gateway-fetch-stream exit=0 pass=37 (floor 37) fail=0 held=0
+PASS check-uplink-fetch exit=0 pass=21 (floor 21) fail=0 held=0
+PASS check-http-wire-route exit=0 pass=15 (floor 15) fail=0 held=0
+PASS check-uplink exit=0 pass=16 (floor 16) fail=0 held=0
+PASS check-uplink-guest exit=0 pass=18 (floor 18) fail=0 held=0
+PASS check-uplink-inbound exit=0 pass=49 (floor 49) fail=0 held=0
+PASS check-uplink-fixes exit=0 pass=17 (floor 17) fail=0 held=0
+PASS check-virtual-nic exit=0 pass=29 (floor 29) fail=0 held=0
+PASS check-cluster-namespace exit=0 pass=15 (floor 15) fail=0 held=0
+PASS check-aead-wasm exit=0 pass=24 (floor 24) fail=0 held=0
+PASS check-container-bridge exit=0 pass=7 (floor 7) fail=0 held=0
+PASS check-gateway-fetch-bounds exit=0 pass=6 (floor 6) fail=0 held=0
+PASS check-uplink-tls exit=0 pass=9 (floor 9) fail=0 held=0
+PASS check-tls-throughput exit=0 pass=15 (floor 15) fail=0 held=0
+PASS check-tls-bridge-bound exit=0 pass=2 (floor 2) fail=0 held=0
+PASS check-tls-fallback exit=0 pass=3 (floor 3) fail=0 held=0
+uplink gate: 40 suites, 0 failed, 0 held
+all uplink checks ran and passed
+```
+
+Claim ceilings: identity-preserving state updates, a correct empty-editor diff, a load-independent
+CHECK and five witnessed advanced-IPC codec parity fixes, NOT a measured latency/p99/INP improvement, a real-Chrome render-churn
+or first-input witness, a rebuild of the gitignored `dist` for :5173, or any AAA finish-line
+claim. The >=95 percent corpus gate still needs 332 of 349 byte-identical entries (318 archived)
+with no checked-in corpus artifacts; W28's seven ceilings, `owc-next-dev-build`'s browser-only
+residuals and the five external `ccn-*`/`csig-*` PRD rows remain HELD with their W30-W32 causes.
+W11-W32 historical ceilings survive verbatim.
 
 ## Not witnessed here
 

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { ContainerManager, discoverGateway, inspectGateway } from '@open-web-container/api';
 import type { Exposed, GatewayConfig, GatewayInfo } from '@open-web-container/api';
+import { samePorts } from '../persist/samePorts.ts';
 
 /*
  * One container for the page.
@@ -116,7 +117,7 @@ export function useContainer() {
             if (!container || inFlight) return;
             inFlight = true;
             container.listActiveServers().then((resp)=>{
-                if (!stopped) setServers(resp.ports)
+                if (!stopped) setServers((previous) => samePorts(previous, resp.ports) as number[]);
             }).catch((error: unknown)=>{
                 /* Handled, but not silently dropped: a genuine failure is logged, while
                    one identical error repeating is throttled so a stuck worker cannot

@@ -1,5 +1,5 @@
 /*
- * Bounded host-vs-guest differential (9 checks) for child_process IPC with serialization:'advanced'.
+ * Bounded host-vs-guest differential (15 checks) (9 checks) for child_process IPC with serialization:'advanced'.
  *
  * Host Node 24 V8 serialization is PER FRAME: it preserves cycles and repeated object identity
  * for plain objects, arrays, Map and Set, and keeps an own enumerable '__proto__' key as an OWN
@@ -41,6 +41,18 @@ arrExtras.extra = shared;
 arrExtras.self = arrExtras;
 Object.defineProperty(arrExtras, '__proto__', { value: { amarker: 9 }, enumerable: true, writable: true, configurable: true });
 m.arrExtras = arrExtras;
+const late = { z: 1 };
+const forward = [late];
+forward.extra = late;
+m.forward = forward;
+const bigKey = [1];
+bigKey['4294967296'] = 'KEEP';
+m.bigKey = bigKey;
+const sparse = new Array(3);
+sparse[1] = 7;
+m.sparse = sparse;
+m.invalidDate = new Date(NaN);
+m.negZero = -0;
 Object.defineProperty(m, '__proto__', { value: { marker: 7 }, enumerable: true, writable: true, configurable: true });
 `;
 const REPORT = `
@@ -66,7 +78,16 @@ function report(m) {
     arrExtraSelf: m.arrExtras.self === m.arrExtras,
     arrExtraProto: Object.prototype.hasOwnProperty.call(m.arrExtras, '__proto__'),
     arrExtraDefault: Object.getPrototypeOf(m.arrExtras) === Array.prototype,
-    arrExtraMarker: Object.prototype.hasOwnProperty.call(m.arrExtras, '__proto__') ? m.arrExtras.__proto__.amarker : null
+    arrExtraMarker: Object.prototype.hasOwnProperty.call(m.arrExtras, '__proto__') ? m.arrExtras.__proto__.amarker : null,
+    forwardSame: m.forward[0] === m.forward.extra,
+    forwardZ: m.forward[0] === undefined ? null : m.forward[0].z,
+    bigKey: m.bigKey['4294967296'],
+    bigKeyKeys: Object.keys(m.bigKey).join(','),
+    sparseHole: !Object.prototype.hasOwnProperty.call(m.sparse, '0'),
+    sparseLength: m.sparse.length,
+    sparseOne: m.sparse[1],
+    invalidDate: m.invalidDate instanceof Date && Number.isNaN(m.invalidDate.getTime()),
+    negZero: Object.is(m.negZero, -0)
   };
 }
 `;
@@ -146,6 +167,18 @@ async function hostAdvanced(): Promise<Record<string, unknown> | null> {
         arrExtras.self = arrExtras;
         Object.defineProperty(arrExtras, '__proto__', { value: { amarker: 9 }, enumerable: true, writable: true, configurable: true });
         m.arrExtras = arrExtras;
+        const late = { z: 1 };
+        const forward: any = [late];
+        forward.extra = late;
+        m.forward = forward;
+        const bigKey: any = [1];
+        bigKey['4294967296'] = 'KEEP';
+        m.bigKey = bigKey;
+        const sparse: any = new Array(3);
+        sparse[1] = 7;
+        m.sparse = sparse;
+        m.invalidDate = new Date(NaN);
+        m.negZero = -0;
         Object.defineProperty(m, '__proto__', { value: { marker: 7 }, enumerable: true, writable: true, configurable: true });
         child.send(m);
     });
@@ -159,7 +192,10 @@ async function main(): Promise<void> {
         && host.protoIsDefault === true && host.protoMarker === 7
         && host.taggedCycle === true && host.taggedKey === '#' && host.taggedDefault === true
         && host.arrExtraShared === true && host.arrExtraRoot === true && host.arrExtraSelf === true
-        && host.arrExtraProto === true && host.arrExtraDefault === true && host.arrExtraMarker === 9,
+        && host.arrExtraProto === true && host.arrExtraDefault === true && host.arrExtraMarker === 9
+        && host.forwardSame === true && host.forwardZ === 1 && host.bigKey === 'KEEP'
+        && host.sparseHole === true && host.sparseLength === 3 && host.sparseOne === 7
+        && host.invalidDate === true && host.negZero === true,
         JSON.stringify(host));
 
     const advanced = await guest({ '/app/parent.js': GUEST_PARENT_ADVANCED, '/app/child.js': GUEST_CHILD }, '/app/parent.js');
@@ -187,6 +223,20 @@ async function main(): Promise<void> {
         got?.arrExtraShared === true && got?.arrExtraRoot === true && got?.arrExtraSelf === true
         && got?.arrExtraProto === true && got?.arrExtraDefault === true && got?.arrExtraMarker === 9,
         `shared=${String(got?.arrExtraShared)} root=${String(got?.arrExtraRoot)} self=${String(got?.arrExtraSelf)} proto=${String(got?.arrExtraProto)} default=${String(got?.arrExtraDefault)} marker=${String(got?.arrExtraMarker)}`);
+
+    check('guest forward # reference resolves to the object defined later in the frame',
+        got?.forwardSame === true && got?.forwardZ === 1,
+        `same=${String(got?.forwardSame)} z=${String(got?.forwardZ)}`);
+    check('guest oversized numeric own array key survives the canonical-index bound',
+        got?.bigKey === 'KEEP' && typeof got?.bigKeyKeys === 'string' && (got.bigKeyKeys as string).includes('4294967296'),
+        `key=${String(got?.bigKey)} keys=${String(got?.bigKeyKeys)}`);
+    check('guest sparse array keeps its holes, length and present index',
+        got?.sparseHole === true && got?.sparseLength === 3 && got?.sparseOne === 7,
+        `hole=${String(got?.sparseHole)} length=${String(got?.sparseLength)} one=${String(got?.sparseOne)}`);
+    check('guest Invalid Date is not resurrected as the epoch', got?.invalidDate === true,
+        `invalidDate=${String(got?.invalidDate)}`);
+    check('guest -0 is preserved through the JSON capability frame', got?.negZero === true,
+        `negZero=${String(got?.negZero)}`);
 
     const cycle = await guest({ '/app/parent.js': GUEST_PARENT_JSON_CYCLE, '/app/child-json.js': GUEST_CHILD_JSON }, '/app/parent.js');
     check('json channel still refuses a circular message synchronously', /RESULT THREW true/.test(cycle),
