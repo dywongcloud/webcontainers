@@ -127,7 +127,8 @@
   the guest threw `ERR_DATA_CLONE`. `e581bb6` made guest IPC json-faithful (`child.ts cpEncode`).
   W30/W33 closed the cycle and own-`__proto__` gaps with a frame-scoped `#` reference table,
   `#`-preregistration, `A` array shapes (indices, extras, holes) and `defineProperty` key writes;
-  `check-child-ipc-advanced.mts` is 15/15 against host Node 24.15. Residual gaps there: identity
+  `check-child-ipc-advanced.mts` is 16/16 against host Node 24.15, including a `#` tag-collision
+  guard in extras key maps. Residual gaps there: identity
   for Date, typed arrays, ArrayBuffer, SharedArrayBuffer and MessagePort; cross-frame identity at
   the cpEnvData snapshot; a top-level `toJSON()` returning undefined posts no frame where host Node
   kills the child. Compile-mode builds (`--experimental-build-mode compile`) skip static generation

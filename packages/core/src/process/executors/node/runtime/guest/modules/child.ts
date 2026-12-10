@@ -380,23 +380,49 @@ function cpDecodeShell(shape) {
   return {};
 }
 
-/* The encoded frame is acyclic plain JSON, so one bounded pre-walk can register EVERY '#' shell
-   before any child is decoded. A back-reference may then appear before its definition (array
-   extras are encoded before indices, and Map/Set/plain-object key order can do the same). */
+/* The encoded frame is acyclic plain JSON, so one bounded shape-aware pre-walk can register
+   EVERY '#' shell before any child is decoded. ONLY genuine definition positions are treated
+   as definitions: key/value maps (array 'A' extras, 'o' inner maps) are walked by VALUE, so a
+   user whose own keys are literally $t/id/v cannot forge a reference-table entry. */
+function cpDecodePreregisterKeyMap(map, ctx) {
+  if (map === null || typeof map !== 'object') return;
+  var keys = Object.keys(map);
+  for (var k = 0; k < keys.length; k++) cpDecodePreregister(map[keys[k]], ctx);
+}
+
 function cpDecodePreregister(node, ctx) {
   if (node === null || typeof node !== 'object') return;
   if (Array.isArray(node)) {
     for (var i = 0; i < node.length; i++) cpDecodePreregister(node[i], ctx);
     return;
   }
-  if (Object.prototype.hasOwnProperty.call(node, '$t') && node.$t === '#'
-      && Object.prototype.hasOwnProperty.call(node, 'v') && !ctx.byId.has(node.id)) {
-    ctx.byId.set(node.id, cpDecodeShell(node.v));
-    cpDecodePreregister(node.v, ctx);
+  if (!Object.prototype.hasOwnProperty.call(node, '$t')) {
+    cpDecodePreregisterKeyMap(node, ctx);
     return;
   }
-  var keys = Object.keys(node);
-  for (var k = 0; k < keys.length; k++) cpDecodePreregister(node[keys[k]], ctx);
+  switch (node.$t) {
+    case '#':
+      if (Object.prototype.hasOwnProperty.call(node, 'v') && !ctx.byId.has(node.id)) {
+        ctx.byId.set(node.id, cpDecodeShell(node.v));
+        cpDecodePreregister(node.v, ctx);
+      }
+      return;
+    case 'A':
+      cpDecodePreregister(node.v, ctx);
+      cpDecodePreregisterKeyMap(node.x, ctx);
+      return;
+    case 'o':
+    case 'k':
+      cpDecodePreregisterKeyMap(node.v, ctx);
+      return;
+    case 'M':
+    case 'S':
+      cpDecodePreregister(node.v, ctx);
+      return;
+    default:
+      /* u/x/n/d/B/SB/P/AB/h carry no nested encoded containers. */
+      return;
+  }
 }
 
 function cpDecode(value) {

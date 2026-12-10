@@ -2011,7 +2011,7 @@ savable`, `undefined is no editor change`, `a rejected write keeps the dirty sta
 `all checks passed`); `check-next-runtime.mts` 53/53
 (`strict scan: 4000 and 8000 /***/ marks are answered in one linear pass -- loops=1
 chars=1011 bigger=56097`, `ALL CHECKS PASSED`); `check-child-ipc-advanced.mts` 10/10 on the
-unchanged runtime (`VERDICT ADVANCED_IPC_PARITY_GREEN`). Gate: 40 suites, advanced-IPC floor 15, next-runtime floor 53 unchanged.
+unchanged runtime (`VERDICT ADVANCED_IPC_PARITY_GREEN`). Gate: 40 suites, advanced-IPC floor 16, next-runtime floor 53 unchanged.
 
 The correctness swarm's top finding (3/3 lenses, 3 votes) was silent advanced-IPC data
 corruption in the W30/W31 codec: a forward `#` back-reference failed open to `undefined` when a
@@ -2025,18 +2025,31 @@ like NaN. `scripts/check-ledger-shape.mjs` now structurally parses all 35 SUITES
 (including multi-line ones and both `OWC_LIVE` branches) and requires the current floor to be
 annotated: `35 declared floors match ledger counts (0 rows unannotated)`.
 
-Verbatim 15-check lines: `CHECKS 15 / 15 passed`,
+Verbatim 16-check lines (exact log text, one host and one guest blob): `CHECKS 16 / 16 passed`,
 `VERDICT ADVANCED_IPC_PARITY_GREEN`,
-`guest advanced IPC agrees with the host baseline field for field -- host={"keys":"name,shared1,shared2,arr,map,set,self,tagged,arrExtras,forward,bigKey,sparse,invalidDate,negZero,__proto__","same":true,"arrCycle":true,"arrBack":true,"mapCycle":true,"setCycle":true,"setBack":true,"shared":true,"hasProto":true,"protoIsDefault":true,"protoMarker":7,"taggedCycle":true,"taggedKey":"#","taggedKeys":"$t,tag,self","taggedDefault":true,"arrExtraShared":true,"arrExtraRoot":true,"arrExtraSelf":true,"arrExtraProto":true,"arrExtraDefault":true,"arrExtraMarker":9,"forwardSame":true,"forwardZ":1,"bigKey":"KEEP","bigKeyKeys":"0,4294967296","sparseHole":true,"sparseLength":3,"sparseOne":7,"invalidDate":true,"negZero":true} guest={"keys":"name,shared1,shared2,arr,map,set,self,tagged,arrExtras,forward,bigKey,sparse,invalidDate,negZero,__proto__","same":true,"arrCycle":true,"arrBack":true,"mapCycle":true,"setCycle":true,"setBack":true,"shared":true,"hasProto":true,"protoIsDefault":true,"protoMarker":7,"taggedCycle":true,"taggedKey":"#","taggedKeys":"$t,tag,self","taggedDefault":true,"arrExtraShared":true,"arrExtraRoot":true,"arrExtraSelf":true,"arrExtraProto":true,"arrExtraDefault":true,"arrExtraMarker":9,"forwardSame":true,"forwardZ":1,"bigKey":"KEEP","bigKeyKeys":"0,4294967296","sparseHole":true,"sparseLength":3,"sparseOne":7,"invalidDate":true,"negZero":true}`
+`guest advanced IPC agrees with the host baseline field for field -- host={"keys":"name,shared1,shared2,arr,map,set,self,tagged,arrExtras,forward,bigKey,sparse,invalidDate,negZero,trap,collision,__proto__","same":true,"arrCycle":true,"arrBack":true,"mapCycle":true,"setCycle":true,"setBack":true,"shared":true,"hasProto":true,"protoIsDefault":true,"protoMarker":7,"taggedCycle":true,"taggedKey":"#","taggedKeys":"$t,tag,self","taggedDefault":true,"arrExtraShared":true,"arrExtraRoot":true,"arrExtraSelf":true,"arrExtraProto":true,"arrExtraDefault":true,"arrExtraMarker":9,"forwardSame":true,"forwardZ":1,"bigKey":"KEEP","bigKeyKeys":"0,4294967296","sparseHole":true,"sparseLength":3,"sparseOne":7,"invalidDate":true,"negZero":true,"collisionIsArray":true,"collisionKeys":"0,1","collisionLen":2,"trapKeys":"0,$t,id,v","trapT":"#","trapId":14,"trapV":0} guest={"keys":"name,shared1,shared2,arr,map,set,self,tagged,arrExtras,forward,bigKey,sparse,invalidDate,negZero,trap,collision,__proto__","same":true,"arrCycle":true,"arrBack":true,"mapCycle":true,"setCycle":true,"setBack":true,"shared":true,"hasProto":true,"protoIsDefault":true,"protoMarker":7,"taggedCycle":true,"taggedKey":"#","taggedKeys":"$t,tag,self","taggedDefault":true,"arrExtraShared":true,"arrExtraRoot":true,"arrExtraSelf":true,"arrExtraProto":true,"arrExtraDefault":true,"arrExtraMarker":9,"forwardSame":true,"forwardZ":1,"bigKey":"KEEP","bigKeyKeys":"0,4294967296","sparseHole":true,"sparseLength":3,"sparseOne":7,"invalidDate":true,"negZero":true,"collisionIsArray":true,"collisionKeys":"0,1","collisionLen":2,"trapKeys":"0,$t,id,v","trapT":"#","trapId":14,"trapV":0}`
 `guest forward # reference resolves to the object defined later in the frame -- same=true z=1`,
 `guest oversized numeric own array key survives the canonical-index bound -- key=KEEP keys=0,4294967296`,
 `guest sparse array keeps its holes, length and present index -- hole=true length=3 one=7`,
 `guest Invalid Date is not resurrected as the epoch -- invalidDate=true`,
-`guest -0 is preserved through the JSON capability frame -- negZero=true`.
-Control on the UNFIXED `2f251a4` with the SAME 15-check script: `CHECKS 9 / 15 passed`, the six
+`guest -0 is preserved through the JSON capability frame -- negZero=true`,
+`guest # tag collision in an extras key map cannot forge a definition -- isArray=true keys=0,1
+len=2 trap=0,$t,id,v`.
+The final 3-refuter panel `wf_c0df96ef-e49` returned 2/3 REFUTED (`survives=false`) and found
+a sixth codec defect inside the W33 claim scope: an array's encoded extras key map (or a tagged
+object's inner key map) with user keys `$t:'#'`, `id:<a later container id>` and `v:<any>` could
+forge a `#` reference-table definition during preregistration, silently turning a later array
+into a plain object. `cpDecodePreregister` is now shape-aware: key maps are walked by VALUE and
+only genuine definition positions register shells. The 16th differential check sends exactly that
+message with an aligned id (`trap.id=14`) against the real host advanced-IPC baseline.
+
+Control on the UNFIXED `2f251a4` with the 15-check script: `CHECKS 9 / 15 passed`, the six
 failing checks being exactly the host-parity agreement and the five new codec cases; the
 temporary control copy was removed and the control clone's source tree restored to zero dirty
-files. Two-step `BUILD_TARGET=worker tsup` then `tsup` from one revision gave `settleIO=1` before
+files. The 16-check script run against the pre-panel `cc8f261` (which has the first five codec
+fixes but not the shape-aware preregister) gives `CHECKS 14 / 16 passed`, with exactly the
+host-parity agreement and the `#` tag-collision check failing (`collisionIsArray=false`); the
+same script on the fixed tree gives `16 / 16`, so the sixth check is non-vacuous. Two-step `BUILD_TARGET=worker tsup` then `tsup` from one revision gave `settleIO=1` before
 any JIT witness, per the stale-bundle trap.
 
 Complete stdout of `node scripts/check-uplink-gate.mjs` on the implementation tree:
@@ -2063,7 +2076,7 @@ PASS check-ipv6-udx exit=0 pass=30 (floor 30) fail=0 held=0
 PASS check-gateway-relay exit=0 pass=62 (floor 62) fail=0 held=0
 PASS check-uplink-ice exit=0 pass=37 (floor 37) fail=0 held=0
 PASS check-next-runtime exit=0 pass=53 (floor 53) fail=0 held=0
-PASS check-child-ipc-advanced exit=0 pass=15 (floor 15) fail=0 held=0
+PASS check-child-ipc-advanced exit=0 pass=16 (floor 16) fail=0 held=0
 PASS check-quic-present exit=0 pass=12 (floor 12) fail=0 held=0
 PASS check-tls12-handshake exit=0 pass=20 (floor 20) fail=0 held=0
 PASS check-gateway-fetch-stream exit=0 pass=37 (floor 37) fail=0 held=0
@@ -2087,12 +2100,14 @@ all uplink checks ran and passed
 ```
 
 Claim ceilings: identity-preserving state updates, a correct empty-editor diff, a load-independent
-CHECK and five witnessed advanced-IPC codec parity fixes, NOT a measured latency/p99/INP improvement, a real-Chrome render-churn
+CHECK and six witnessed advanced-IPC codec parity fixes, NOT a measured latency/p99/INP improvement, a real-Chrome render-churn
 or first-input witness, a rebuild of the gitignored `dist` for :5173, or any AAA finish-line
 claim. The >=95 percent corpus gate still needs 332 of 349 byte-identical entries (318 archived)
 with no checked-in corpus artifacts; W28's seven ceilings, `owc-next-dev-build`'s browser-only
 residuals and the five external `ccn-*`/`csig-*` PRD rows remain HELD with their W30-W32 causes.
-W11-W32 historical ceilings survive verbatim.
+W11-W30 historical ceilings survive verbatim; W31/W32 are prose continuations of the W30
+section, not separate ceiling sections. `tsc -b --noEmit` on the W33 playground tree exited 0
+(the check-types witness for the pure-helper claims).
 
 ## Not witnessed here
 

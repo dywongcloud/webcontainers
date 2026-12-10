@@ -1,5 +1,5 @@
 /*
- * Bounded host-vs-guest differential (15 checks) (9 checks) for child_process IPC with serialization:'advanced'.
+ * Bounded host-vs-guest differential (16 checks) (9 checks) for child_process IPC with serialization:'advanced'.
  *
  * Host Node 24 V8 serialization is PER FRAME: it preserves cycles and repeated object identity
  * for plain objects, arrays, Map and Set, and keeps an own enumerable '__proto__' key as an OWN
@@ -53,6 +53,12 @@ sparse[1] = 7;
 m.sparse = sparse;
 m.invalidDate = new Date(NaN);
 m.negZero = -0;
+const trap = [1];
+trap.$t = '#';
+trap.id = 14;
+trap.v = 0;
+m.trap = trap;
+m.collision = [7, 8];
 Object.defineProperty(m, '__proto__', { value: { marker: 7 }, enumerable: true, writable: true, configurable: true });
 `;
 const REPORT = `
@@ -87,7 +93,14 @@ function report(m) {
     sparseLength: m.sparse.length,
     sparseOne: m.sparse[1],
     invalidDate: m.invalidDate instanceof Date && Number.isNaN(m.invalidDate.getTime()),
-    negZero: Object.is(m.negZero, -0)
+    negZero: Object.is(m.negZero, -0),
+    collisionIsArray: Array.isArray(m.collision),
+    collisionKeys: Object.keys(m.collision).join(','),
+    collisionLen: m.collision.length,
+    trapKeys: Object.keys(m.trap).join(','),
+    trapT: m.trap.$t,
+    trapId: m.trap.id,
+    trapV: m.trap.v
   };
 }
 `;
@@ -179,6 +192,12 @@ async function hostAdvanced(): Promise<Record<string, unknown> | null> {
         m.sparse = sparse;
         m.invalidDate = new Date(NaN);
         m.negZero = -0;
+        const trap: any = [1];
+        trap.$t = '#';
+        trap.id = 14;
+        trap.v = 0;
+        m.trap = trap;
+        m.collision = [7, 8];
         Object.defineProperty(m, '__proto__', { value: { marker: 7 }, enumerable: true, writable: true, configurable: true });
         child.send(m);
     });
@@ -195,7 +214,9 @@ async function main(): Promise<void> {
         && host.arrExtraProto === true && host.arrExtraDefault === true && host.arrExtraMarker === 9
         && host.forwardSame === true && host.forwardZ === 1 && host.bigKey === 'KEEP'
         && host.sparseHole === true && host.sparseLength === 3 && host.sparseOne === 7
-        && host.invalidDate === true && host.negZero === true,
+        && host.invalidDate === true && host.negZero === true
+        && host.collisionIsArray === true && host.collisionKeys === '0,1' && host.collisionLen === 2
+        && host.trapKeys === '0,$t,id,v' && host.trapT === '#' && host.trapId === 14 && host.trapV === 0,
         JSON.stringify(host));
 
     const advanced = await guest({ '/app/parent.js': GUEST_PARENT_ADVANCED, '/app/child.js': GUEST_CHILD }, '/app/parent.js');
@@ -237,6 +258,11 @@ async function main(): Promise<void> {
         `invalidDate=${String(got?.invalidDate)}`);
     check('guest -0 is preserved through the JSON capability frame', got?.negZero === true,
         `negZero=${String(got?.negZero)}`);
+
+    check('guest # tag collision in an extras key map cannot forge a definition',
+        got?.collisionIsArray === true && got?.collisionKeys === '0,1' && got?.collisionLen === 2
+        && got?.trapKeys === '0,$t,id,v' && got?.trapT === '#' && got?.trapId === 14 && got?.trapV === 0,
+        `isArray=${String(got?.collisionIsArray)} keys=${String(got?.collisionKeys)} len=${String(got?.collisionLen)} trap=${String(got?.trapKeys)}`);
 
     const cycle = await guest({ '/app/parent.js': GUEST_PARENT_JSON_CYCLE, '/app/child-json.js': GUEST_CHILD_JSON }, '/app/parent.js');
     check('json channel still refuses a circular message synchronously', /RESULT THREW true/.test(cycle),

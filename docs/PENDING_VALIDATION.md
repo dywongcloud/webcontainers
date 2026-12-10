@@ -401,7 +401,7 @@ whole-tree `check-staged-secrets.mjs` certification against `17d750a` passes on 
 - `docs/known-limitations.md` | finish-all-held-aaa-items | W30 held work queue
 - `docs/compatibility.md` | finish-all-held-aaa-items | W30 exact 332/349 corpus threshold
 - `packages/core/src/process/executors/node/runtime/guest/modules/child.ts` | finish-all-held-aaa-items | W30 frame-scoped reference table + own __proto__
-- `packages/core/scripts/check-child-ipc-advanced.mts` | finish-all-held-aaa-items | W33 (15 checks, advanced IPC incl. forward #, sparse/-0/Invalid Date/oversized key)
+- `packages/core/scripts/check-child-ipc-advanced.mts` | finish-all-held-aaa-items | W33 (16 checks, advanced IPC incl. # tag-collision guard)
 - `packages/core/scripts/check-uplink-gate.mjs` | finish-all-held-aaa-items | W30 (40 suites, floors 62/37/30/53/10)
 
 - `packages/core/scripts/build-napi-guest.mjs` | finish-all-held-aaa-items | W30 regenerated path-independent header
@@ -413,8 +413,8 @@ whole-tree `check-staged-secrets.mjs` certification against `17d750a` passes on 
 ## W33 snappy-experience fixes (finish-all-held-aaa-items)
 - `AGENTS.md` | finish-all-held-aaa-items | W33 current cpEncode residuals + 40-suite pointers
 - `packages/core/src/process/executors/node/runtime/guest/modules/child.ts` | finish-all-held-aaa-items | W33 five advanced-IPC codec parity fixes
-- `packages/core/scripts/check-child-ipc-advanced.mts` | finish-all-held-aaa-items | W33 (15 checks, five codec differentials)
-- `packages/core/scripts/check-uplink-gate.mjs` | finish-all-held-aaa-items | W33 (40 suites, advanced-IPC floor 15)
+- `packages/core/scripts/check-child-ipc-advanced.mts` | finish-all-held-aaa-items | W33 (16 checks, six codec differentials)
+- `packages/core/scripts/check-uplink-gate.mjs` | finish-all-held-aaa-items | W33 (40 suites, advanced-IPC floor 16)
 - `scripts/check-ledger-shape.mjs` | finish-all-held-aaa-items | W33 structural 35-floor CI parity
 
 - `docs/PENDING_VALIDATION.md` | finish-all-held-aaa-items | W1/W33 witness lines + ledger
