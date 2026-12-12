@@ -131,6 +131,7 @@ export class FetchStream implements Stream {
 			}
 			case P.Type.Credit: {
 				const granted = P.decodeCredit(frame.payload);
+				if (granted === null) return this.session.violation(this.id, 'malformed CREDIT frame');
 				if (this.sendCredit + granted > this.session.limits.window) return this.session.violation(this.id, 'credit above the window');
 				this.sendCredit += granted;
 				this.flushQueue();

@@ -293,8 +293,10 @@ export function encodeCredit(bytes: number): Uint8Array {
 	return out;
 }
 
-export function decodeCredit(payload: Uint8Array): number {
-	return payload.length < 4 ? 0 : new DataView(payload.buffer, payload.byteOffset, payload.byteLength).getUint32(0, true);
+export function decodeCredit(payload: Uint8Array): number | null {
+	/* A CREDIT frame is exactly 4 bytes; trailing garbage and a short frame are protocol
+	   violations, not a silent grant of zero (which made the above-window guard vacuous). */
+	return payload.length === 4 ? new DataView(payload.buffer, payload.byteOffset, payload.byteLength).getUint32(0, true) : null;
 }
 
 /** CLOSE and FAIL payload: u8 reason | utf8 detail. */

@@ -708,6 +708,7 @@ export class GatewayClient implements Uplink {
             }
             case P.Type.Credit: {
                 const granted = P.decodeCredit(frame.payload);
+                if (granted === null) { this.failFetch(state, { code: 'EPROTO', message: 'malformed CREDIT frame' }, true); return; }
                 if (state.stream.sendCredit + granted > (this.welcome?.window ?? 65536)) {
                     this.failFetch(state, { code: 'EPROTO', message: 'credit above the window' }, true);
                     return;
@@ -891,6 +892,7 @@ export class GatewayClient implements Uplink {
             }
             case P.Type.Credit: {
                 const granted = P.decodeCredit(frame.payload);
+                if (granted === null) { this.failDatagram(state, { code: 'EPROTO', message: 'malformed CREDIT frame' }, true); return; }
                 if (state.stream.sendCredit + granted > window) {
                     this.failDatagram(state, { code: 'EPROTO', message: 'credit above the window' }, true);
                     return;
@@ -1080,6 +1082,7 @@ export class GatewayClient implements Uplink {
             }
             case P.Type.Credit: {
                 const granted = P.decodeCredit(frame.payload);
+                if (granted === null) { this.failRelay(state, { code: 'EPROTO', message: 'malformed CREDIT frame' }, true); return; }
                 if (state.stream.sendCredit + granted > window) {
                     this.failRelay(state, { code: 'EPROTO', message: 'credit above the window' }, true);
                     return;
@@ -1786,6 +1789,7 @@ export class GatewayClient implements Uplink {
             }
             case P.Type.Credit: {
                 const granted = P.decodeCredit(frame.payload);
+                if (granted === null) { this.protocolViolation(stream, 'malformed CREDIT frame'); return; }
                 if (stream.inbound && stream.sendCredit + granted > (this.welcome?.window ?? 65536)) {
                     this.protocolViolation(stream, 'credit above the window');
                     return;

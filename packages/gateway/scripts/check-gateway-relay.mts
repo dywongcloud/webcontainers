@@ -168,6 +168,11 @@ function codecChecks(): void {
         && P.decodeRelayFrom(new Uint8Array([...from.slice(0, 5 + '127.0.0.1'.length)]), MAX_FRAME) === null
         && C.encodeRelayFrom(0x4000, '127.0.0.1', 34567, new Uint8Array(0), MAX_FRAME) === null
         && C.decodeRelayFrom(new Uint8Array([...from.slice(0, 5 + '127.0.0.1'.length)]), MAX_FRAME) === null);
+    check('codec: CREDIT is exactly 4 bytes on both protocol copies',
+        P.decodeCredit(new Uint8Array(3)) === null && C.decodeCredit(new Uint8Array(3)) === null
+        && P.decodeCredit(new Uint8Array([...P.encodeCredit(7), 0xff])) === null
+        && C.decodeCredit(new Uint8Array([...C.encodeCredit(7), 0xff])) === null
+        && P.decodeCredit(P.encodeCredit(7)) === 7 && C.decodeCredit(C.encodeCredit(7)) === 7);
     check('codec: RELAY_FROM rejects addrLen 0, >253, non-ASCII, truncation and bad channel',
         broken(new Uint8Array([...from.slice(0, 4), 0, ...from.slice(5)]))
         && broken(new Uint8Array([...from.slice(0, 4), 254, ...from.slice(5)]))
@@ -253,6 +258,16 @@ async function main(): Promise<void> {
     const late = P.decodeUdpCandidate(raw.of(2, P.Type.UdpCandidate)[0].payload);
     check('UDP_CANDIDATE: one informational late relay candidate on the PARENT stream',
         late !== null && late.type === 'relay' && late.priority === 16777215 && raw.of(2, P.Type.UdpCandidate).length === 1);
+    // A datagram the relay DROPS must fall through to the parent's own judged-source filter.
+    const parentUdpAt = raw.of(2, P.Type.UdpFrom).length;
+    await peerSend(peer2, new Uint8Array(0), udpOpened.port);
+    await until(() => raw.of(2, P.Type.UdpFrom).length > parentUdpAt, 6000);
+    const parentReply = raw.of(2, P.Type.UdpFrom)[parentUdpAt];
+    check('relay drop path does not consume the parent datagram',
+        parentReply !== undefined && P.decodeUdpFrom(parentReply.payload, MAX_FRAME)?.port === peer2.port
+        && raw.of(4, P.Type.RelayFrom).length === 0,
+        `frames=${String(raw.of(2, P.Type.UdpFrom).length - parentUdpAt)} port=${String(parentReply && P.decodeUdpFrom(parentReply.payload, MAX_FRAME)?.port)}`);
+
     check('no token substring in any gateway log event or frame payload',
         !events.some((e) => JSON.stringify(e).includes(TOKEN))
         && !raw.frames.some((f) => new TextDecoder().decode(f.payload).includes(TOKEN)));
@@ -393,6 +408,19 @@ async function main(): Promise<void> {
         raw.of(24, P.Type.Close).length > 0
         && P.decodeReason(raw.of(24, P.Type.Close)[0].payload).reason === P.Reason.Voluntary
         && events.some((e) => e.event === 'relay-open' && e.stream === 24));
+
+    // ---- a malformed CREDIT frame is a protocol violation, not a silent zero grant
+    raw.send(P.Type.UdpOpen, 26, P.encodeUdpOpen('127.0.0.1', capPeers[5].port, 4));
+    await until(() => raw.of(26, P.Type.UdpOpened).length > 0);
+    raw.send(P.Type.RelayOpen, 28, P.encodeRelayOpen(26, 600000) as Uint8Array);
+    await until(() => raw.of(28, P.Type.RelayOpened).length > 0);
+    raw.send(P.Type.Credit, 28, new Uint8Array([0, 0, 0]));
+    await until(() => raw.of(28, P.Type.Close).length > 0, 6000);
+    check('wire: a 3-byte CREDIT frame is CLOSE(Protocol) with no datagram sent',
+        raw.of(28, P.Type.Close).length > 0
+        && P.decodeReason(raw.of(28, P.Type.Close)[0].payload).reason === P.Reason.Protocol
+        && capPeers[5].received.length === 0,
+        `close=${String(raw.of(28, P.Type.Close).length)}`);
 
     // ---- GatewayClient.relay over a raw ws WebSocket
     const clientHandlers = {

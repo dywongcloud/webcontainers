@@ -40,19 +40,28 @@ for (const line of text.split('\n')) {
   }
 }
 const suites = [...gate.matchAll(/\{ name: '[^']+', cwd: [^,]+, script: 'scripts\/([^']+\.mts)',\s*floor: ([^,]+),/g)];
-if (suites.length !== 35) fail('expected 35 gate SUITES entries, found ' + suites.length);
+if (suites.length !== 36) fail('expected 36 gate SUITES entries, found ' + suites.length);
 let annotated = 0;
 for (const [, script, expression] of suites) {
   const counts = ledgerCounts.get(script) ?? [];
   const branches = expression.trim().startsWith('process.env.OWC_LIVE')
-    ? [...expression.matchAll(/\b(\d+)\b/g)].map((m) => Number(m[1]))
+    ? [...expression.matchAll(/\b(\d+)\b/g)].map((m) => Number(m[1])).filter((n) => n !== 1)
     : [Number(expression.trim())];
+  /* The CURRENT floor is the largest annotated count: accepting ANY historical count let a
+     floor silently regress to an older first-green value. Every OWC_LIVE branch must be either
+     the default floor or the one-canary live floor. */
+  const current = Math.max(...counts);
   if (branches.length === 0 || branches.some((n) => !Number.isInteger(n))
-      || !counts.includes(branches[branches.length - 1])) {
+      || !branches.includes(current)
+      || branches.some((n) => n !== current && n !== current + 1)) {
     fail('gate floor drift: ' + script + ' ledger ' + counts.join('/') + ', gate ' + expression.trim());
   }
   annotated++;
 }
 if (!/OWC_LIVE === '1' \? 10 : 9/.test(gate)) fail('OWC_LIVE floor branches are not pinned');
+const witnesses = readFileSync('docs/VALIDATION_WITNESSES.md', 'utf8');
+if (!witnesses.includes('uplink gate: 41 suites, 0 failed, 0 held')) {
+  fail('current-wave 41-suite gate witness is missing from VALIDATION_WITNESSES.md');
+}
 console.log('ledger present; ' + rows.length + ' rows exist; floors ' + floors.join(',')
   + '; ' + annotated + ' declared floors match ledger counts (0 rows unannotated)');

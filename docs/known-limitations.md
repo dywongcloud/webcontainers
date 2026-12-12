@@ -43,6 +43,19 @@ no corpus artifacts); W28's seven ceilings; `owc-next-dev-build`'s browser-only 
 five external `ccn-*`/`csig-*` PRD rows; and native Turbopack `createProject`. See
 `docs/VALIDATION_WITNESSES.md` W30 for verbatim witnesses and exact counts.
 
+## W34: corpus gate negative result and shipped shape witnesses
+
+W34's corpus-construction swarm established that a reproducible 332/349 pass cannot be built
+from checked-in artifacts: 39/349 names, 4/349 version pins, 0/7 chunk memberships, 0 per-entry
+exercise scripts and 0 host/guest triples are recoverable. The shipped
+`check-corpus-shapes.mts` witnesses THREE divergence SHAPES (es-errors, winston-transport,
+braced-case ESM) with real host/guest triples; it is not a re-measurement and does not move the
+318/349 numerator. HELD: >=95 percent corpus gate (332/349 = 95.129% needed), 14 genuine
+conversions, pinned 349-entry manifest/lockfile, per-entry scripts/triples, a CI invocation of
+the 41-suite gate, W28's seven ceilings, `owc-next-dev-build`'s browser-only residuals, the
+five external `ccn-*`/`csig-*` PRD rows, full structured-clone parity and real-Chrome modality.
+See `docs/VALIDATION_WITNESSES.md` W34 for verbatim witnesses and exact counts.
+
 ## W29: what the fan-out audit left held
 
 W29 closes nine offline defects from the 33-agent audit (empty RELAY_FROM, ICE priority parity,

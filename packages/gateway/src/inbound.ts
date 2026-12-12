@@ -186,6 +186,7 @@ export class RelayStream implements Stream {
 			case P.Type.Credit: {
 				/* credit is bytes the client has taken of what was sent: it can never put the total above the window */
 				const granted = P.decodeCredit(frame.payload);
+				if (granted === null) return this.deps.violation(this.id, 'malformed CREDIT frame');
 				if (this.sendCredit + granted > this.deps.limits.window) return this.deps.violation(this.id, 'credit above the window');
 				this.sendCredit += granted;
 				this.flushQueue();

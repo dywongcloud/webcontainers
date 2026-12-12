@@ -273,3 +273,17 @@ strict-scan assertion. Ten pure-helper cases and `check-types`, a 53/53 runtime 
 40-suite gate witness them. All three swarms were READ-ONLY; implementation, checks and the
 publish were on a separate clean clone. The >=95 percent corpus gate and the external PRD rows
 remain HELD with their W30-W32 causes.
+
+## W34 run record
+
+`wf_4e895653-7f5` (corpus construction, 12 agents: archive, harness, network, divergences,
+honesty orient lanes; three designs; three refuters; critic) and `wf_d3502069-eae` (remaining
+work, 17 agents: four orient lanes, twelve three-lens refuters, critic) ran in parallel on
+2d059de. Both critics killed the top design (2 REFUTED votes); the corpus critic answered NO to
+a reproducible 332/349 gate in one bounded pass (39/349 names, 4 pins, 0/7 chunk memberships,
+0 scripts/triples recoverable). The main thread shipped three correctness fixes (strict 4-byte
+CREDIT, non-consuming relay drops, stale-apply save token), two enumerable-export descriptor
+parity fixes (captureStackTrace, super_), a 4-check corpus-shape host/guest differential, a
+65-check relay suite and tightened CI floor parity with two negative tests. All 29 swarm agents
+were READ-ONLY; implementation, two-step rebuild, gate and publish were on a separate clone.
+The >=95 percent corpus gate and the external PRD rows remain HELD with their recorded causes.

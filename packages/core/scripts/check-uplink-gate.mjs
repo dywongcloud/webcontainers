@@ -42,13 +42,15 @@ const SUITES = [
     /* Native-format IPv6 UDX stream between two guest shims over an IPv6 hub. */
     { name: 'check-ipv6-udx', cwd: root, script: 'scripts/check-ipv6-udx.mts', floor: 30, env: {} },
     /* Bounded TURN-like relay allocation/permission/channel + informational ICE candidates. */
-    { name: 'check-gateway-relay', cwd: gateway, script: 'scripts/check-gateway-relay.mts', floor: 62, env: {} },
+    { name: 'check-gateway-relay', cwd: gateway, script: 'scripts/check-gateway-relay.mts', floor: 65, env: {} },
     /* Informational RFC 8445 candidate/pair priority checklist (no timers, sockets or authority). */
     { name: 'check-uplink-ice', cwd: root, script: 'scripts/check-uplink-ice.mts', floor: 37, env: {} },
     /* The Next 16 webpack/async-lowering runtime guard: ALS across await, timers, font shim, turbopack.rules. */
     { name: 'check-next-runtime', cwd: root, script: 'scripts/check-next-runtime.mts', floor: 53, env: {} },
     /* Host-vs-guest differential for advanced child_process IPC cycles, shared identity and own __proto__. */
     { name: 'check-child-ipc-advanced', cwd: root, script: 'scripts/check-child-ipc-advanced.mts', floor: 16, env: {} },
+    /* Bounded offline host-vs-guest differential on three archived-corpus divergence SHAPES. */
+    { name: 'check-corpus-shapes', cwd: root, script: 'scripts/check-corpus-shapes.mts', floor: 4, env: {} },
     /* QUIC v1 / HTTP/3 in-container loopback reachability; no browser or external UDP. */
     { name: 'check-quic-present', cwd: root, script: 'scripts/check-quic-present.mts', floor: 12, env: {} },
     /* Opt-in TLS 1.2 client subset against a local TLSv1.2-pinned server; default stays TLS 1.3. */

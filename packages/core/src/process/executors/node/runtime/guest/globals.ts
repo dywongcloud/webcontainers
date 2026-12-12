@@ -1661,6 +1661,13 @@ if (!Error.captureStackTrace) {
     target.stack = frames.length ? header + '\n' + frames.join('\n') : header;
   };
 }
+/* Host V8 puts captureStackTrace on Error as a NON-enumerable own property. A plain
+   assignment above would add an extra name to Object.keys(Error) (the es-errors divergence). */
+if (Object.getOwnPropertyDescriptor(Error, 'captureStackTrace')?.enumerable) {
+  Object.defineProperty(Error, 'captureStackTrace', {
+    value: Error.captureStackTrace, writable: true, enumerable: false, configurable: true
+  });
+}
 if (Error.stackTraceLimit === undefined) Error.stackTraceLimit = 10;
 
 /*

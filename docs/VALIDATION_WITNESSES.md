@@ -2109,6 +2109,108 @@ W11-W30 historical ceilings survive verbatim; W31/W32 are prose continuations of
 section, not separate ceiling sections. `tsc -b --noEmit` on the W33 playground tree exited 0
 (the check-types witness for the pure-helper claims).
 
+## W34: two recursive swarms, three correctness fixes and three corpus-shape witnesses
+
+The /gm task was to get across the AAA finish line with parallel workflows of recursive gm
+sub-agent swarms and fix any issues found. `wf_4e895653-7f5` (corpus construction, 12 agents)
+and `wf_d3502069-eae` (remaining reachable work, 17 agents) ran concurrently; both killed their
+top designs (2 REFUTED votes each) and their critics ranked bounded offline increments. The
+corpus swarm established a hard negative: 39/349 package names, 4/349 version pins, 0/7 chunk
+memberships, 0 per-entry exercise scripts and 0 host/guest triples are recoverable from the
+archive or /tmp, so a reproducible 332/349 measurement cannot be constructed by a bounded pass;
+`PASS on >=95% of entries that are not native-dependent` has no checked-in exclusion list.
+
+Three correctness fixes from the remaining-work swarm's fixList shipped. (1) `decodeCredit` is
+now strict on both isomorphic protocol copies (exactly 4 bytes, `null` otherwise), and every
+CREDIT caller turns `null` into a protocol violation; previously a short or trailing-garbage
+frame was a silent zero grant and made the above-window guard vacuous. (2) `RelayStream.onDatagram`
+returns `false` on every DROP path, so `UdpStream` applies its own judged-destination /
+approved-source filter instead of losing the parent datagram for the child's lifetime.
+(3) `commitSave` gained a `stillCurrent` token and `onStale` callback: an edit made during the
+in-flight async container write is no longer marked saved. `check-ledger-shape.mjs` now requires
+the CURRENT (largest annotated) floor, checks every real `OWC_LIVE` branch and pins the
+current-wave 41-suite gate witness; two negative tests (62→61 and 24→18) fail as required.
+
+Two source-local enumerable-export divergences named in
+`docs/reference/compatibility-notes.md:1993-1995` were also fixed: the guest's
+`Error.captureStackTrace` shim and `util.inherits`' `super_` are now NON-enumerable own
+properties, matching host Node 24.15 (the es-errors and winston-transport export-surface shapes).
+A new bounded OFFLINE host-vs-guest differential, `check-corpus-shapes.mts`, witnesses those two
+descriptors plus the braced `case <expr>:` ESM label shape with real stdout/stderr/exit triples
+on both sides. It is a SHAPE witness, NOT a 349-entry re-measurement, and does NOT move the
+318/349 numerator.
+
+Verbatim witness lines: `check-gateway-relay.mts` 65/65 (`CHECKS 65 / 65 passed`,
+`VERDICT RELAY_WITNESS_GREEN`, `codec: CREDIT is exactly 4 bytes on both protocol copies`,
+`relay drop path does not consume the parent datagram -- frames=1`, `wire: a 3-byte CREDIT frame
+is CLOSE(Protocol) with no datagram sent -- close=1`); the SAME suite on unfixed `2d059de` gives
+`CHECKS 62 / 65 passed` with exactly those three checks failing. `check-corpus-shapes.mts` 4/4
+(`CHECKS 4 / 4 passed`, `VERDICT CORPUS_SHAPE_PARITY_GREEN`, `guest Error.captureStackTrace
+descriptor matches host (es-errors shape)`, `guest util.inherits super_ descriptor matches host
+(winston-transport shape)`, `guest braced case-expression ESM label shape matches host stdout/exit
+-- host=8 100 guest=8 100 exit=0`); the SAME suite on unfixed `2d059de` gives `2 / 4` with the
+two descriptor checks failing. `check-persist.mts` 59/59 incl.
+`an edit during the write keeps the dirty state and reports a stale save`;
+`check-child-ipc-advanced.mts` 16/16 and `check-next-runtime.mts` 53/53 unchanged. Two-step
+`BUILD_TARGET=worker tsup` then `tsup` from one revision gave `settleIO=1` before any JIT witness.
+Gate: 41 suites, floors 65 (relay) and 4 (corpus shapes).
+
+Complete stdout of `node scripts/check-uplink-gate.mjs` on the implementation tree:
+
+```
+PASS uplink-protocol exit=0
+PASS ca-roots exit=0
+PASS aead-wasm exit=0
+PASS quic-guest exit=0
+PASS napi-guest exit=0
+PASS check-gateway exit=0 pass=202 (floor 202) fail=0 held=0
+PASS check-wire exit=0 pass=60 (floor 60) fail=0 held=0
+PASS check-inbound exit=0 pass=32 (floor 32) fail=0 held=0
+PASS check-gateway-fetch exit=0 pass=28 (floor 28) fail=0 held=0
+PASS check-gateway-fixes exit=0 pass=34 (floor 34) fail=0 held=0
+PASS check-gateway-lookup-disjoint exit=0 pass=8 (floor 8) fail=0 held=0
+PASS check-web3 exit=0 pass=33 (floor 33) fail=0 held=0
+PASS check-hyperswarm exit=0 pass=26 (floor 26) fail=0 held=0
+PASS check-udx-shim exit=0 pass=7 (floor 7) fail=0 held=0
+PASS check-remote-hyperswarm exit=0 pass=31 (floor 31) fail=0 held=0
+PASS check-remote-peer exit=0 pass=23 (floor 23) fail=0 held=0
+PASS check-public-hyperswarm exit=0 pass=34 (floor 34) fail=0 held=0
+PASS check-ipv6-udx exit=0 pass=30 (floor 30) fail=0 held=0
+PASS check-gateway-relay exit=0 pass=65 (floor 65) fail=0 held=0
+PASS check-uplink-ice exit=0 pass=37 (floor 37) fail=0 held=0
+PASS check-next-runtime exit=0 pass=53 (floor 53) fail=0 held=0
+PASS check-child-ipc-advanced exit=0 pass=16 (floor 16) fail=0 held=0
+PASS check-corpus-shapes exit=0 pass=4 (floor 4) fail=0 held=0
+PASS check-quic-present exit=0 pass=12 (floor 12) fail=0 held=0
+PASS check-tls12-handshake exit=0 pass=20 (floor 20) fail=0 held=0
+PASS check-gateway-fetch-stream exit=0 pass=37 (floor 37) fail=0 held=0
+PASS check-uplink-fetch exit=0 pass=21 (floor 21) fail=0 held=0
+PASS check-http-wire-route exit=0 pass=15 (floor 15) fail=0 held=0
+PASS check-uplink exit=0 pass=16 (floor 16) fail=0 held=0
+PASS check-uplink-guest exit=0 pass=18 (floor 18) fail=0 held=0
+PASS check-uplink-inbound exit=0 pass=49 (floor 49) fail=0 held=0
+PASS check-uplink-fixes exit=0 pass=17 (floor 17) fail=0 held=0
+PASS check-virtual-nic exit=0 pass=29 (floor 29) fail=0 held=0
+PASS check-cluster-namespace exit=0 pass=15 (floor 15) fail=0 held=0
+PASS check-aead-wasm exit=0 pass=24 (floor 24) fail=0 held=0
+PASS check-container-bridge exit=0 pass=7 (floor 7) fail=0 held=0
+PASS check-gateway-fetch-bounds exit=0 pass=6 (floor 6) fail=0 held=0
+PASS check-uplink-tls exit=0 pass=9 (floor 9) fail=0 held=0
+PASS check-tls-throughput exit=0 pass=15 (floor 15) fail=0 held=0
+PASS check-tls-bridge-bound exit=0 pass=2 (floor 2) fail=0 held=0
+PASS check-tls-fallback exit=0 pass=3 (floor 3) fail=0 held=0
+uplink gate: 41 suites, 0 failed, 0 held
+all uplink checks ran and passed
+```
+
+Claim ceilings: bounded offline shape witnesses and three protocol/state correctness fixes, NOT a
+332/349 corpus pass, 14 genuine byte-identical conversions, a pinned 349-entry manifest or
+per-entry triples, a full CI invocation of the 41-suite gate, or any real-Chrome/latency claim.
+The >=95 percent corpus gate stays HELD: 332/349 = 95.129% needed, 318/349 = 91.1% archived at
+f4c59de, no corpus artifacts, no denominator change. W28's seven ceilings,
+`owc-next-dev-build`'s browser-only residuals and the five external `ccn-*`/`csig-*` PRD rows
+remain HELD with their W30-W33 causes. W11-W30 historical ceilings survive verbatim.
+
 ## Not witnessed here
 
 A 4 MiB TLS round trip in real Chrome (fails on both trees, W12), a hidden or throttled browser tab, two concurrent browser tabs sharing one gateway, a

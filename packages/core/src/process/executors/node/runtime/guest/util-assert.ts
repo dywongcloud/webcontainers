@@ -2258,7 +2258,11 @@ BF.util = function () {
      */
     inherits: function (ctor, superCtor) {
       Object.setPrototypeOf(ctor.prototype, superCtor.prototype);
-      ctor.super_ = superCtor;
+      /* Host util.inherits makes super_ NON-enumerable; a plain assignment adds a name
+         to Object.keys(ctor) (the winston-transport divergence). */
+      Object.defineProperty(ctor, 'super_', {
+        value: superCtor, writable: true, enumerable: false, configurable: true
+      });
     },
     promisify: function (fn) {
       /* A function that promisifies itself wins: node answers the value of

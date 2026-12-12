@@ -39,6 +39,8 @@ export default function App() {
 	const lastCommandRef = useRef("");
 	const [serverCommands, setServerCommands] = useState<SnapshotServer[]>([]);
 	const [restored, setRestored] = useState<SnapshotMeta | null>(null);
+	const latestEditorContent = useRef(currentEditorContent);
+	useEffect(() => { latestEditorContent.current = currentEditorContent; }, [currentEditorContent]);
 
 	/* Guest-asked exposure: the gateway mints the host name and port. One busy port at a time;
 	   a refusal is shown to the user, never swallowed and never logged with gateway details. */
@@ -99,7 +101,9 @@ export default function App() {
 			(error: unknown) => {
 				console.error('Failed to save:', error);
 				setIsSaving(false);
-			}
+			},
+			() => latestEditorContent.current === currentEditorContent,
+			() => setIsSaving(false)
 		);
 	}, [currentFile, currentEditorContent, isDirty]);
 

@@ -20,11 +20,16 @@ export function editorDiff(value: string | undefined, fileContent: string): Edit
 export async function commitSave(
 	write: () => Promise<void>,
 	apply: () => void,
-	fail: (error: unknown) => void
+	fail: (error: unknown) => void,
+	stillCurrent: () => boolean = () => true,
+	onStale: () => void = () => {}
 ): Promise<void> {
 	try {
 		await write();
-		apply();
+		/* An edit made DURING the in-flight write must not be marked saved: only the
+		   content whose write settled may clear the dirty flag. */
+		if (stillCurrent()) apply();
+		else onStale();
 	} catch (error) {
 		fail(error);
 	}

@@ -100,5 +100,24 @@ same("a settled write applies the saved state", [applied, failedSaves], [1, 0]);
 await commitSave(() => Promise.reject(new Error("ENOSPC")), () => { applied++; }, () => { failedSaves++; });
 same("a rejected write keeps the dirty state and reports the failure", [applied, failedSaves], [1, 1]);
 
+// an edit during the in-flight write must not be marked saved (stale-apply race)
+let staleApplied = 0;
+let staleReported = 0;
+let saveToken = 'A';
+let release: (() => void) | null = null;
+const pending = commitSave(
+	() => new Promise<void>((resolve) => { release = resolve; }),
+	() => { staleApplied++; },
+	() => { staleReported++; },
+	() => saveToken === 'A',
+	() => { staleReported += 10; }
+);
+saveToken = 'B';
+if (release !== null) (release as () => void)();
+await pending;
+same("an edit during the write keeps the dirty state and reports a stale save", [staleApplied, staleReported], [0, 10]);
+await commitSave(() => Promise.resolve(), () => { staleApplied++; }, () => {}, () => saveToken === 'B');
+same("a save whose content is still current applies normally", staleApplied, 1);
+
 console.log(failed === 0 ? "\nall checks passed" : `\n${failed} check(s) failed`);
 process.exit(failed === 0 ? 0 : 1);

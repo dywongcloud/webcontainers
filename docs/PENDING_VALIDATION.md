@@ -36,7 +36,7 @@ W24 remote peer: `check-remote-peer.mts` (23 checks), native UDX wire + libsodiu
 W25 public simulation: `check-public-hyperswarm.mts` (33 checks), gateway STUN reflexive discovery, IPv6 UDP6 association, public-bootstrap DNS alias, three native peers, reverse proxy, and the orient swarm `wf_c06e3214-3b8`.
 W26 live internet: bounded public STUN/DNS/bootstrap test (`live-3.log`), named-STUN resolution fix with an offline regression (`check-public-hyperswarm.mts` 34 checks), and the W26 live-test ceilings.
 W27 ceilings: bounded public-DHT rendezvous attempt (`rendezvous-1.log`, no connection event), real CI run `48223982876` with the `.github/workflows/owc-uplink-gate.yml` workflow, headful Chrome `:5173` page witness, and exact held-item causes.
-W28 primitives: `check-gateway-relay.mts` (62 checks), `check-ipv6-udx.mts` (30 checks), `check-uplink-ice.mts` (37 checks), `udx_napi_stream_relay_to` native-id rewrite, TURN-like relay frames, informational ICE checklist, and the recursive swarm `wf_1f6bab42-beb` (3/3 REFUTED at revision level).
+W28 primitives: `check-gateway-relay.mts` (65 checks), `check-ipv6-udx.mts` (30 checks), `check-uplink-ice.mts` (37 checks), `udx_napi_stream_relay_to` native-id rewrite, TURN-like relay frames, informational ICE checklist, and the recursive swarm `wf_1f6bab42-beb` (3/3 REFUTED at revision level).
 
 ## Changed files
 
@@ -401,7 +401,7 @@ whole-tree `check-staged-secrets.mjs` certification against `17d750a` passes on 
 - `docs/known-limitations.md` | finish-all-held-aaa-items | W30 held work queue
 - `docs/compatibility.md` | finish-all-held-aaa-items | W30 exact 332/349 corpus threshold
 - `packages/core/src/process/executors/node/runtime/guest/modules/child.ts` | finish-all-held-aaa-items | W30 frame-scoped reference table + own __proto__
-- `packages/core/scripts/check-child-ipc-advanced.mts` | finish-all-held-aaa-items | W33 (16 checks, advanced IPC incl. # tag-collision guard)
+- `packages/core/scripts/check-child-ipc-advanced.mts` | finish-all-held-aaa-items | W34 (16 checks, advanced IPC incl. # tag-collision guard)
 - `packages/core/scripts/check-uplink-gate.mjs` | finish-all-held-aaa-items | W30 (40 suites, floors 62/37/30/53/10)
 
 - `packages/core/scripts/build-napi-guest.mjs` | finish-all-held-aaa-items | W30 regenerated path-independent header
@@ -430,6 +430,26 @@ whole-tree `check-staged-secrets.mjs` certification against `17d750a` passes on 
 - `packages/gateway/scripts/check-gateway.mts` | finish-all-held-aaa-items | W33 floor parity (202 checks)
 - `packages/core/scripts/check-uplink.mts` | finish-all-held-aaa-items | W33 floor parity (16 checks)
 - `packages/core/scripts/check-uplink-guest.mts` | finish-all-held-aaa-items | W33 floor parity (18 checks)
+
+## W34 correctness and corpus-shape increments (finish-all-held-aaa-items)
+
+- `packages/gateway/src/protocol.ts` | finish-all-held-aaa-items | W34 strict 4-byte CREDIT codec
+- `packages/core/src/network/uplink/protocol.ts` | finish-all-held-aaa-items | W34 generated strict CREDIT copy
+- `packages/gateway/src/fetch-stream.ts` | finish-all-held-aaa-items | W34 malformed-CREDIT violation
+- `packages/gateway/src/inbound.ts` | finish-all-held-aaa-items | W34 malformed-CREDIT violation
+- `packages/gateway/src/relay.ts` | finish-all-held-aaa-items | W34 strict CREDIT + non-consuming drop paths
+- `packages/gateway/src/udp.ts` | finish-all-held-aaa-items | W34 malformed-CREDIT violation
+- `packages/core/src/network/uplink/client.ts` | finish-all-held-aaa-items | W34 malformed-CREDIT close paths
+- `packages/gateway/scripts/check-gateway-relay.mts` | finish-all-held-aaa-items | W34 (65 checks: strict CREDIT, drop-fallthrough, violation)
+- `apps/playground/src/persist/editor.ts` | finish-all-held-aaa-items | W34 stale-apply token
+- `apps/playground/src/App.tsx` | finish-all-held-aaa-items | W34 latestEditorContent ref
+- `apps/playground/scripts/check-persist.mts` | finish-all-held-aaa-items | W34 (59 PASS lines incl. stale-apply race)
+- `scripts/check-ledger-shape.mjs` | finish-all-held-aaa-items | W34 current-floor max + all OWC_LIVE branches + witness fence
+- `packages/core/src/process/executors/node/runtime/guest/globals.ts` | finish-all-held-aaa-items | W34 non-enumerable captureStackTrace
+- `packages/core/src/process/executors/node/runtime/guest/util-assert.ts` | finish-all-held-aaa-items | W34 non-enumerable super_
+- `packages/core/scripts/check-corpus-shapes.mts` | finish-all-held-aaa-items | W34 (4 checks, corpus-shape host/guest differential)
+- `packages/core/scripts/check-uplink-gate.mjs` | finish-all-held-aaa-items | W34 (41 suites, relay floor 65, corpus-shapes floor 4)
+- `docs/PENDING_VALIDATION.md` | finish-all-held-aaa-items | W1/W34 witness lines + ledger
 
 ## Out of reach (held, not rows)
 

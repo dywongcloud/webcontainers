@@ -351,6 +351,7 @@ export class RelayStream implements Stream {
 			}
 			case P.Type.Credit: {
 				const granted = P.decodeCredit(frame.payload);
+				if (granted === null) return this.session.violation(this.id, 'malformed CREDIT frame');
 				if (this.sendCredit + granted > limits.window) return this.session.violation(this.id, 'credit above the window');
 				this.sendCredit += granted;
 				this.flushQueue();
@@ -381,20 +382,20 @@ export class RelayStream implements Stream {
 		const identity: Identity = { address, port: rinfo.port, family };
 		if (rinfo.address.length > 253 || !this.judged(identity)) {
 			this.drop('a source the policy did not judge', rinfo);
-			return true;
+			return false;
 		}
 		/* A zero-length datagram cannot be charged to the byte window: refuse it before
 		   the judged permission is granted, so the queue cannot grow without a byte bound. */
 		if (bytes.length === 0) {
 			this.drop('an empty relay datagram', rinfo);
-			return true;
+			return false;
 		}
 		let permission = this.permissions.bySource(address, rinfo.port);
 		if (permission === null) {
 			permission = this.permissions.grant(identity);
 			if (permission === null) {
 				this.fail(P.Reason.Limit, 'the relay channel space is exhausted');
-				return true;
+				return false;
 			}
 			this.session.log({ event: 'relay-permission', session: this.session.id, stream: this.id,
 				host: address, port: rinfo.port, channel: permission.channel });
@@ -402,7 +403,7 @@ export class RelayStream implements Stream {
 		const encoded = P.encodeRelayFrom(permission.channel, address, rinfo.port, bytes, limits.maxFrame);
 		if (encoded === null || this.queued + bytes.length > limits.window) {
 			this.drop('a datagram above the relay frame or window bound', rinfo);
-			return true;
+			return false;
 		}
 		this.queue.push({ channel: permission.channel, address, port: rinfo.port, bytes: new Uint8Array(bytes) });
 		this.queued += bytes.length;
