@@ -384,10 +384,19 @@ export class RelayStream implements Stream {
 			this.drop('a source the policy did not judge', rinfo);
 			return false;
 		}
-		/* A zero-length datagram cannot be charged to the byte window: refuse it before
-		   the judged permission is granted, so the queue cannot grow without a byte bound. */
+		/* A zero-length datagram cannot be charged to the RELAY byte window: refuse it before
+		   any permission or window charge here. A false result lets the parent association
+		   apply its own filter; it may emit a zero-byte UDP_FROM at zero credit charge,
+		   bounded by the parent queue and session.congested() (udp.ts flushQueue). */
 		if (bytes.length === 0) {
 			this.drop('an empty relay datagram', rinfo);
+			return false;
+		}
+		/* Check the frame/window bound BEFORE granting or evicting a channel: a refused
+		   datagram must not mint a permission and evict the oldest binding as a side effect. */
+		const addressBytes = new TextEncoder().encode(address).length;
+		if (5 + addressBytes + bytes.length > limits.maxFrame || this.queued + bytes.length > limits.window) {
+			this.drop('a datagram above the relay frame or window bound', rinfo);
 			return false;
 		}
 		let permission = this.permissions.bySource(address, rinfo.port);
@@ -401,8 +410,8 @@ export class RelayStream implements Stream {
 				host: address, port: rinfo.port, channel: permission.channel });
 		}
 		const encoded = P.encodeRelayFrom(permission.channel, address, rinfo.port, bytes, limits.maxFrame);
-		if (encoded === null || this.queued + bytes.length > limits.window) {
-			this.drop('a datagram above the relay frame or window bound', rinfo);
+		if (encoded === null) {
+			this.drop('a relay frame that could not be encoded', rinfo);
 			return false;
 		}
 		this.queue.push({ channel: permission.channel, address, port: rinfo.port, bytes: new Uint8Array(bytes) });

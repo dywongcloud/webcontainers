@@ -2121,8 +2121,9 @@ archive or /tmp, so a reproducible 332/349 measurement cannot be constructed by 
 `PASS on >=95% of entries that are not native-dependent` has no checked-in exclusion list.
 
 Three correctness fixes from the remaining-work swarm's fixList shipped. (1) `decodeCredit` is
-now strict on both isomorphic protocol copies (exactly 4 bytes, `null` otherwise), and every
-CREDIT caller turns `null` into a protocol violation; previously a short or trailing-garbage
+now strict on both isomorphic protocol copies (exactly 4 bytes, `null` otherwise); all
+nine production CREDIT handlers turn `null` into a protocol violation, and the two test
+accumulators (`check-wire.mts`, `check-gateway-fetch-stream.mts`) assert non-null; previously a short or trailing-garbage
 frame was a silent zero grant and made the above-window guard vacuous. (2) `RelayStream.onDatagram`
 returns `false` on every DROP path, so `UdpStream` applies its own judged-destination /
 approved-source filter instead of losing the parent datagram for the child's lifetime.
@@ -2143,16 +2144,27 @@ on both sides. It is a SHAPE witness, NOT a 349-entry re-measurement, and does N
 Verbatim witness lines: `check-gateway-relay.mts` 65/65 (`CHECKS 65 / 65 passed`,
 `VERDICT RELAY_WITNESS_GREEN`, `codec: CREDIT is exactly 4 bytes on both protocol copies`,
 `relay drop path does not consume the parent datagram -- frames=1`, `wire: a 3-byte CREDIT frame
-is CLOSE(Protocol) with no datagram sent -- close=1`); the SAME suite on unfixed `2d059de` gives
+is CLOSE(Protocol) -- close=1`); the SAME suite on unfixed `2d059de` gives
 `CHECKS 62 / 65 passed` with exactly those three checks failing. `check-corpus-shapes.mts` 4/4
 (`CHECKS 4 / 4 passed`, `VERDICT CORPUS_SHAPE_PARITY_GREEN`, `guest Error.captureStackTrace
-descriptor matches host (es-errors shape)`, `guest util.inherits super_ descriptor matches host
-(winston-transport shape)`, `guest braced case-expression ESM label shape matches host stdout/exit
+key list and descriptor flags match host (es-errors shape)`, `guest util.inherits super_ key list
+and descriptor flags match host (winston-transport shape)`, `guest braced case-expression ESM label shape matches host stdout/exit
 -- host=8 100 guest=8 100 exit=0`); the SAME suite on unfixed `2d059de` gives `2 / 4` with the
 two descriptor checks failing. `check-persist.mts` 59/59 incl.
 `an edit during the write keeps the dirty state and reports a stale save`;
 `check-child-ipc-advanced.mts` 16/16 and `check-next-runtime.mts` 53/53 unchanged. Two-step
 `BUILD_TARGET=worker tsup` then `tsup` from one revision gave `settleIO=1` before any JIT witness.
+A final 3-refuter panel `wf_14a33b19-b1b` returned 1/3 REFUTED and `survives=true` with four
+bounded precision fixes, all shipped: the two test accumulators now reject `null`, the 3-byte
+CREDIT check no longer carries a vacuous `capPeers[5].received.length === 0` conjunct, the relay
+checks the frame/window bound BEFORE granting or evicting a permission, and the two shape checks
+compare `writable`/`configurable` as well as key lists, `enumerable` and `typeof value`. The panel
+also bounded the drop-path semantics: a `false` result lets the parent emit a zero-byte UDP_FROM
+at zero credit charge, bounded by the parent queue and `session.congested()` (`udp.ts`
+`flushQueue`); no unbounded-queue or side-effect-free claim is made. Value IDENTITY of the
+host's and guest's functions is not compared (different realms), so this is key-list and
+descriptor-flag parity, not full descriptor identity.
+
 Gate: 41 suites, floors 65 (relay) and 4 (corpus shapes).
 
 Complete stdout of `node scripts/check-uplink-gate.mjs` on the implementation tree:

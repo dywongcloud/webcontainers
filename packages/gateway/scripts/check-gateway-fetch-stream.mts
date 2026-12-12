@@ -86,7 +86,9 @@ async function sendBody(raw: Raw, stream: number, body: Buffer, ms = 15000): Pro
 		for (const frame of raw.of(stream, P.Type.Credit)) {
 			if (seen.has(frame)) continue;
 			seen.add(frame);
-			credit += P.decodeCredit(frame.payload);
+			const granted = P.decodeCredit(frame.payload);
+			if (granted === null) throw new Error('malformed CREDIT frame in the fetch-stream witness');
+			credit += granted;
 		}
 		while (offset < body.length && credit > 0) {
 			const take = Math.min(body.length - offset, MAX_FRAME, credit);

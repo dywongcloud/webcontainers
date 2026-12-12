@@ -246,7 +246,11 @@ const allowLocal: GatewayOptions = { policy: { allow: [`127.0.0.1:${tcpPort}`] }
 	const chunk = new Uint8Array(32 * 1024).fill(9);
 	const uploadEnd = Date.now() + 20000;
 	while (sent < upload && Date.now() < uploadEnd) {
-		const granted = client.of(4, P.Type.Credit).reduce((sum, frame) => sum + P.decodeCredit(frame.payload), 0);
+		const granted = client.of(4, P.Type.Credit).reduce((sum, frame) => {
+			const bytes = P.decodeCredit(frame.payload);
+			if (bytes === null) throw new Error('malformed CREDIT frame in the wire witness');
+			return sum + bytes;
+		}, 0);
 		allowed = window + granted;
 		credits = granted;
 		if (sent + chunk.length <= allowed) { client.send(P.Type.Data, 4, chunk); sent += chunk.length; } else await sleep(2);

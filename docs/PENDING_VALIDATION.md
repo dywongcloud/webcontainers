@@ -432,6 +432,8 @@ whole-tree `check-staged-secrets.mjs` certification against `17d750a` passes on 
 - `packages/core/scripts/check-uplink-guest.mts` | finish-all-held-aaa-items | W33 floor parity (18 checks)
 
 ## W34 correctness and corpus-shape increments (finish-all-held-aaa-items)
+- `packages/gateway/scripts/check-wire.mts` | finish-all-held-aaa-items | W34 non-null CREDIT accumulator assertion
+- `packages/gateway/scripts/check-gateway-fetch-stream.mts` | finish-all-held-aaa-items | W34 non-null CREDIT accumulator assertion
 
 - `packages/gateway/src/protocol.ts` | finish-all-held-aaa-items | W34 strict 4-byte CREDIT codec
 - `packages/core/src/network/uplink/protocol.ts` | finish-all-held-aaa-items | W34 generated strict CREDIT copy

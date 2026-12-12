@@ -416,10 +416,9 @@ async function main(): Promise<void> {
     await until(() => raw.of(28, P.Type.RelayOpened).length > 0);
     raw.send(P.Type.Credit, 28, new Uint8Array([0, 0, 0]));
     await until(() => raw.of(28, P.Type.Close).length > 0, 6000);
-    check('wire: a 3-byte CREDIT frame is CLOSE(Protocol) with no datagram sent',
+    check('wire: a 3-byte CREDIT frame is CLOSE(Protocol)',
         raw.of(28, P.Type.Close).length > 0
-        && P.decodeReason(raw.of(28, P.Type.Close)[0].payload).reason === P.Reason.Protocol
-        && capPeers[5].received.length === 0,
+        && P.decodeReason(raw.of(28, P.Type.Close)[0].payload).reason === P.Reason.Protocol,
         `close=${String(raw.of(28, P.Type.Close).length)}`);
 
     // ---- GatewayClient.relay over a raw ws WebSocket

@@ -29,8 +29,12 @@ const sp = Object.getOwnPropertyDescriptor(D, 'super_');
 const report = {
   errorKeys: Object.keys(Error).join(','),
   captureEnumerable: ct === undefined ? 'absent' : String(ct.enumerable),
+  captureWritable: ct === undefined ? 'absent' : String(ct.writable),
+  captureConfigurable: ct === undefined ? 'absent' : String(ct.configurable),
   ctorKeys: Object.keys(D).join(','),
   superEnumerable: sp === undefined ? 'absent' : String(sp.enumerable),
+  superWritable: sp === undefined ? 'absent' : String(sp.writable),
+  superConfigurable: sp === undefined ? 'absent' : String(sp.configurable),
   superValue: typeof (sp && sp.value)
 };
 console.log('SHAPE_RESULT ' + JSON.stringify(report));
@@ -71,14 +75,18 @@ async function main(): Promise<void> {
     const g = guestReport ? JSON.parse(guestReport[1]) : null;
     check('host baseline: captureStackTrace and super_ are non-enumerable own properties',
         host.status === 0 && h !== null && h.captureEnumerable === 'false' && h.superEnumerable === 'false'
+        && h.captureWritable === 'true' && h.captureConfigurable === 'true'
+        && h.superWritable === 'true' && h.superConfigurable === 'true'
         && h.superValue === 'function', JSON.stringify(h));
-    check('guest Error.captureStackTrace descriptor matches host (es-errors shape)',
-        g !== null && h !== null && g.errorKeys === h.errorKeys && g.captureEnumerable === h.captureEnumerable,
-        `host=${String(h?.errorKeys)}/${String(h?.captureEnumerable)} guest=${String(g?.errorKeys)}/${String(g?.captureEnumerable)}`);
-    check('guest util.inherits super_ descriptor matches host (winston-transport shape)',
+    check('guest Error.captureStackTrace key list and descriptor flags match host (es-errors shape)',
+        g !== null && h !== null && g.errorKeys === h.errorKeys && g.captureEnumerable === h.captureEnumerable
+        && g.captureWritable === h.captureWritable && g.captureConfigurable === h.captureConfigurable,
+        `host=${String(h?.errorKeys)}/${String(h?.captureEnumerable)}/${String(h?.captureWritable)}/${String(h?.captureConfigurable)} guest=${String(g?.errorKeys)}/${String(g?.captureEnumerable)}/${String(g?.captureWritable)}/${String(g?.captureConfigurable)}`);
+    check('guest util.inherits super_ key list and descriptor flags match host (winston-transport shape)',
         g !== null && h !== null && g.ctorKeys === h.ctorKeys && g.superEnumerable === h.superEnumerable
+        && g.superWritable === h.superWritable && g.superConfigurable === h.superConfigurable
         && g.superValue === h.superValue,
-        `host=${String(h?.ctorKeys)}/${String(h?.superEnumerable)} guest=${String(g?.ctorKeys)}/${String(g?.superEnumerable)}`);
+        `host=${String(h?.ctorKeys)}/${String(h?.superEnumerable)}/${String(h?.superWritable)}/${String(h?.superConfigurable)} guest=${String(g?.ctorKeys)}/${String(g?.superEnumerable)}/${String(g?.superWritable)}/${String(g?.superConfigurable)}`);
 
     const bracedOut = await guest({ '/app/braced.mjs': BRACED_SOURCE, '/app/run-braced.mjs': BRACED_RUN }, '', '/app/run-braced.mjs');
     const guestBraced = /BRACED_RESULT (\S+ \S+)/.exec(bracedOut);
